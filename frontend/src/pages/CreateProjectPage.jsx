@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useProjectStore } from '../store/useProjectStore';
-import { ArrowLeft, Upload, FileCode, CheckCircle2, RefreshCw, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Upload, FileCode, CheckCircle2, RefreshCw, AlertCircle, Sparkles, ShieldCheck } from 'lucide-react';
 
 export default function CreateProjectPage() {
   const navigate = useNavigate();
@@ -36,78 +36,100 @@ export default function CreateProjectPage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex items-center gap-3.5">
         <Link 
           to="/"
-          className="p-2 bg-brand-dark-surface hover:bg-brand-dark-card border border-brand-dark-border text-zinc-400 hover:text-zinc-200 rounded-xl transition-all cursor-pointer"
+          className="p-2.5 btn-genesis-secondary rounded-full cursor-pointer"
+          title="Back to Dashboard"
         >
-          <ArrowLeft className="w-4 h-4" />
+          <ArrowLeft className="w-4 h-4 text-brand-primary" />
         </Link>
         <div>
-          <h1 className="text-2xl font-display font-bold text-white tracking-tight">Create New AI Project</h1>
-          <p className="text-xs text-zinc-400">Upload a dataset, choose a target, and create a modeling workspace. Files are checked before use.</p>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-primary/10 border border-brand-primary/25 text-[11px] font-semibold text-brand-primary mb-1">
+            <span className="genesis-beacon"></span>
+            <span>Workspace Provisioning</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-display font-extrabold text-white tracking-tight">
+            Initialize New AI Project
+          </h1>
+          <p className="text-xs sm:text-sm text-zinc-400">
+            Upload your dataset for private quarantine, automated ClamAV scanning, and isolated profiling.
+          </p>
         </div>
       </div>
 
-      {/* Form Card */}
-      <form onSubmit={handleSubmit} className="bg-brand-dark-surface border border-brand-dark-border rounded-xl p-6 space-y-5 shadow-xl">
-        
-        {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
+      {/* Main Form Card */}
+      <form onSubmit={handleSubmit} className="bg-brand-dark-surface border border-brand-dark-border rounded-3xl p-6 sm:p-8 space-y-6 shadow-[0_20px_60px_rgba(0,0,0,0.6)]">
+        {error && (
+          <div role="alert" className="p-3.5 rounded-2xl border border-red-500/30 bg-red-950/20 text-red-300 text-sm flex items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
         {/* Project Details */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <label htmlFor="project-name" className="text-xs font-medium text-zinc-400">Project Name</label>
+            <label htmlFor="project-name" className="text-xs font-semibold text-zinc-300">Project Name</label>
             <input
               type="text"
               id="project-name"
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
-              className="w-full bg-brand-dark-bg/60 border border-brand-dark-border focus:border-brand-primary focus:ring-1 focus:ring-brand-primary outline-none py-2 px-3 rounded-xl text-sm font-medium transition-all"
-              placeholder="e.g. Demand Forecasting"
+              className="w-full bg-brand-dark-surface border border-white/10 focus:border-brand-primary focus:ring-2 focus:ring-[#8b5cf6]/20 outline-none py-2.5 px-4 rounded-xl text-sm font-medium transition-all"
+              placeholder="e.g. Customer Churn Prediction"
               required
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="target-variable" className="text-xs font-medium text-zinc-400">Target Variable Column</label>
+            <label htmlFor="target-variable" className="text-xs font-semibold text-zinc-300">Target Variable Column</label>
             <input
               type="text"
               id="target-variable"
               value={targetVariable}
               onChange={(e) => setTargetVariable(e.target.value)}
-              className="w-full bg-brand-dark-bg/60 border border-brand-dark-border focus:border-brand-primary focus:ring-1 focus:ring-brand-primary outline-none py-2 px-3 rounded-xl text-sm font-medium transition-all font-mono"
-              placeholder="e.g. sales_quantity"
+              className="w-full bg-brand-dark-surface border border-white/10 focus:border-brand-primary focus:ring-2 focus:ring-[#8b5cf6]/20 outline-none py-2.5 px-4 rounded-xl text-sm font-mono font-medium transition-all"
+              placeholder="e.g. churned"
               required
             />
           </div>
         </div>
 
-        <label className="block text-sm text-zinc-400">Problem Type
-          <select aria-label="Problem type" value={problemType} onChange={event => setProblemType(event.target.value)} className="block w-full mt-2 bg-brand-dark-bg border border-brand-dark-border rounded-lg p-2">
-            <option value="auto">Detect from target column</option>
-            <option value="classification">Classification (predict a category)</option>
-            <option value="regression">Regression (predict a numeric quantity)</option>
+        {/* Problem Type Selector */}
+        <div className="space-y-1.5">
+          <label className="text-xs font-semibold text-zinc-300">Problem Type</label>
+          <select 
+            aria-label="Problem type" 
+            value={problemType} 
+            onChange={event => setProblemType(event.target.value)} 
+            className="w-full bg-brand-dark-surface border border-white/10 focus:border-brand-primary focus:ring-2 focus:ring-[#8b5cf6]/20 rounded-xl p-3 text-sm text-zinc-200 outline-none"
+          >
+            <option value="auto">Automated Detection (Infer from target column distribution)</option>
+            <option value="classification">Classification (Predict discrete category / classes)</option>
+            <option value="regression">Regression (Predict continuous numeric quantity)</option>
           </select>
-        </label>
+        </div>
+
         {/* Business Goal Description */}
         <div className="space-y-1.5">
-          <label htmlFor="project-description" className="text-xs font-medium text-zinc-400">Business Problem Description</label>
+          <label htmlFor="project-description" className="text-xs font-semibold text-zinc-300">Business Objective / Description</label>
           <textarea
             value={description}
             id="project-description"
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
-            className="w-full bg-brand-dark-bg/60 border border-brand-dark-border focus:border-brand-primary focus:ring-1 focus:ring-brand-primary outline-none py-2 px-3 rounded-xl text-sm font-medium transition-all leading-relaxed"
-            placeholder="Describe the target outcomes and goals..."
+            className="w-full bg-brand-dark-surface border border-white/10 focus:border-brand-primary focus:ring-2 focus:ring-[#8b5cf6]/20 outline-none py-2.5 px-4 rounded-xl text-sm font-medium transition-all leading-relaxed"
+            placeholder="Describe the target business goals and evaluation criteria..."
           />
         </div>
 
         {/* File Drag & Drop Zone */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-zinc-400">Upload Raw Dataset (CSV)</label>
-          <div className="border-2 border-dashed border-brand-dark-border hover:border-violet-500/40 rounded-xl p-8 flex flex-col items-center justify-center text-center bg-brand-dark-bg/30 relative">
+        <div className="space-y-2">
+          <label className="text-xs font-semibold text-zinc-300">Dataset Upload (CSV)</label>
+          <div className="border-2 border-dashed border-brand-primary/25 hover:border-brand-primary/60 rounded-2xl p-8 flex flex-col items-center justify-center text-center bg-brand-dark-surface/50 relative transition-all group">
             <input
               type="file"
               id="dataset-upload"
@@ -118,38 +140,45 @@ export default function CreateProjectPage() {
             />
             
             {!file ? (
-              <div className="space-y-2">
-                <div className="bg-brand-dark-card p-3 rounded-full border border-brand-dark-border text-zinc-500 inline-block">
-                  <Upload className="w-6 h-6" />
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-2xl bg-brand-primary/10 border border-brand-primary/25 text-brand-primary inline-block shadow-[0_0_15px_rgba(139,92,246,0.2)] group-hover:scale-110 transition-transform">
+                  <Upload className="w-7 h-7" />
                 </div>
-                <p className="text-sm font-medium text-zinc-300">Drag & drop your CSV file here, or click to browse</p>
-                <p className="text-xs text-zinc-500">Max file size: 50MB</p>
+                <div>
+                  <p className="text-sm font-bold text-white">Drag & drop your CSV file here, or click to browse</p>
+                  <p className="text-xs text-zinc-400 mt-1">Direct signed upload • ClamAV stream scanned • Max 50 MB</p>
+                </div>
               </div>
             ) : (
               <div className="w-full space-y-4">
-                <div className="flex items-center gap-3 bg-brand-dark-card p-3 rounded-xl border border-brand-dark-border text-left">
-                  <div className="bg-violet-500/10 p-2 rounded-lg text-violet-400">
+                <div className="flex items-center gap-3.5 bg-brand-dark-surface p-3.5 rounded-2xl border border-brand-primary/30 text-left">
+                  <div className="p-2.5 rounded-xl bg-brand-primary/10 text-brand-primary border border-brand-primary/25">
                     <FileCode className="w-5 h-5" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-zinc-200 truncate">{file.name}</p>
-                    <p className="text-xs text-zinc-500 font-mono">{(file.size / (1024 * 1024)).toFixed(2)} MB</p>
+                    <p className="text-sm font-bold text-white truncate">{file.name}</p>
+                    <p className="text-xs text-brand-primary font-mono">{(file.size / (1024 * 1024)).toFixed(2)} MB</p>
                   </div>
                   
                   {uploading && (
-                    <RefreshCw className="w-4 h-4 text-brand-primary animate-spin" />
+                    <RefreshCw className="w-5 h-5 text-brand-primary animate-spin" />
                   )}
-                  {completed && (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                  {completed && !uploading && (
+                    <CheckCircle2 className="w-5 h-5 text-brand-primary" />
                   )}
                 </div>
 
-                {uploading && <p role="status" className="text-xs text-zinc-400">Uploading and analyzing dataset...</p>}
+                {uploading && (
+                  <p role="status" className="text-xs text-brand-primary font-semibold flex items-center justify-center gap-2">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Uploading through quarantine and profiling in sandbox...</span>
+                  </p>
+                )}
 
-                {completed && (
-                  <p className="text-xs text-emerald-400 font-semibold flex items-center justify-center gap-1.5">
+                {completed && !uploading && (
+                  <p className="text-xs text-brand-primary font-semibold flex items-center justify-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" />
-                    Dataset selected. Initialize the project to upload and analyze it.
+                    <span>Dataset selected. Click 'Initialize Project' to proceed.</span>
                   </p>
                 )}
               </div>
@@ -157,17 +186,17 @@ export default function CreateProjectPage() {
           </div>
         </div>
 
-        {/* Action Buttons */}
+        {/* Action Controls */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 justify-between pt-4 border-t border-brand-dark-border/40">
-          <div className="flex items-center gap-1.5 text-[10px] text-zinc-500 font-mono">
-            <AlertCircle className="w-3.5 h-3.5" />
-            <span>Dataset and project records will be saved.</span>
+          <div className="flex items-center gap-2 text-xs text-zinc-400 font-mono">
+            <ShieldCheck className="w-4 h-4 text-brand-primary" />
+            <span>Zero-trust isolated container execution.</span>
           </div>
 
           <div className="flex items-center gap-3">
             <Link
               to="/"
-              className="bg-brand-dark-card border border-brand-dark-border hover:bg-brand-dark-border px-5 py-2 rounded-xl text-xs font-bold text-zinc-300 transition-all cursor-pointer"
+              className="btn-genesis-secondary px-5 py-2.5 text-xs font-bold cursor-pointer"
             >
               Cancel
             </Link>
@@ -176,13 +205,21 @@ export default function CreateProjectPage() {
               id="project-submit"
               disabled={!file || uploading}
               className={`
-                px-5 py-2 rounded-xl text-xs font-bold text-white transition-all shadow-lg cursor-pointer
-                ${(!file || uploading) 
-                  ? 'bg-zinc-700/50 text-zinc-500 cursor-not-allowed border border-transparent shadow-none' 
-                  : 'bg-brand-primary hover:bg-brand-primary-hover border border-transparent shadow-brand-primary/25'}
+                btn-genesis-primary px-6 py-2.5 text-xs font-bold flex items-center gap-2 cursor-pointer
+                ${(!file || uploading) ? 'opacity-50 cursor-not-allowed shadow-none' : ''}
               `}
             >
-              {uploading ? 'Uploading and checking...' : 'Initialize Project'}
+              {uploading ? (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-white" />
+                  <span>Processing...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 text-white" />
+                  <span>Initialize Project</span>
+                </>
+              )}
             </button>
           </div>
         </div>

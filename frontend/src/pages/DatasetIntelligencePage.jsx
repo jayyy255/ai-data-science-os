@@ -14,8 +14,14 @@ export default function DatasetIntelligencePage() {
     <div className="space-y-6">
       {/* Header */}
       <div>
+        <div className="flex items-center gap-3 mb-2">
+          <span className="genesis-badge-mint">
+            <span className="genesis-beacon"></span>
+            Automated Feature Profiling
+          </span>
+        </div>
         <h1 className="text-3xl font-display font-bold text-white tracking-tight">Dataset Intelligence</h1>
-        <p className="font-dataset-name dataset-card-title text-violet-300 mt-2">{project.name}</p>
+        <p className="font-dataset-name dataset-card-title text-brand-primary mt-2">{project.name}</p>
         <p className="text-sm text-zinc-400">Column types and quality checks computed from the uploaded dataset.</p>
       </div>
 
@@ -25,12 +31,12 @@ export default function DatasetIntelligencePage() {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-brand-dark-surface p-4 rounded-xl border border-brand-dark-border text-center">
             <span className="text-[10px] text-zinc-500 font-mono uppercase">Numerical Columns</span>
-            <h4 className="text-2xl font-bold font-mono text-violet-300 mt-1">{struct.numerical}</h4>
+            <h4 className="text-2xl font-bold font-mono text-brand-primary mt-1">{struct.numerical}</h4>
             <span className="text-[10px] text-zinc-500 block mt-1">{examples('numerical')}</span>
           </div>
           <div className="bg-brand-dark-surface p-4 rounded-xl border border-brand-dark-border text-center">
             <span className="text-[10px] text-zinc-500 font-mono uppercase">Categorical Columns</span>
-            <h4 className="text-2xl font-bold font-mono text-indigo-300 mt-1">{struct.categorical}</h4>
+            <h4 className="text-2xl font-bold font-mono text-emerald-300 mt-1">{struct.categorical}</h4>
             <span className="text-[10px] text-zinc-500 block mt-1">{examples('categorical')}</span>
           </div>
           <div className="bg-brand-dark-surface p-4 rounded-xl border border-brand-dark-border text-center">
@@ -86,7 +92,7 @@ export default function DatasetIntelligencePage() {
           </div>
 
           <div className="bg-brand-dark-surface border border-brand-dark-border rounded-xl p-4 flex gap-3.5 items-start md:col-span-2 lg:col-span-1">
-            <div className="bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 p-2 rounded-lg">
+            <div className="bg-brand-primary/10 border border-brand-primary/25 text-brand-primary p-2 rounded-lg">
               <BarChart3 className="w-5 h-5" />
             </div>
             <div>
@@ -118,7 +124,7 @@ export default function DatasetIntelligencePage() {
                 {project.features?.map((feat, i) => (
                   <tr key={i} className="hover:bg-brand-dark-card/40 transition-colors">
                     <td className="p-4 font-semibold text-zinc-100 font-mono">{feat.name}</td>
-                    <td className="p-4 font-mono text-xs text-violet-300">{feat.type}</td>
+                    <td className="p-4 font-mono text-xs text-brand-primary">{feat.type}</td>
                     <td className={`p-4 text-center font-mono font-bold ${feat.missing > 0 ? 'text-amber-400' : 'text-zinc-500'}`}>
                       {feat.missing}%
                     </td>
@@ -129,7 +135,7 @@ export default function DatasetIntelligencePage() {
                         feat.quality?.includes('Imputed') || feat.quality?.includes('Overridden')
                           ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                           : feat.quality === 'Target'
-                            ? 'bg-violet-500/15 text-violet-300 border border-violet-500/20'
+                            ? 'bg-violet-500/15 text-brand-primary border border-brand-primary/25'
                             : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
                       }`}>
                         {feat.quality}

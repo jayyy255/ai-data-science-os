@@ -78,6 +78,7 @@ def train(data, config, storage):
     champion = trained[champion_name]
     preprocessing = champion.named_steps['preprocess']
     encoded = preprocessing.transform(X_test.head(30))
+    if hasattr(encoded, 'toarray'): encoded = encoded.toarray()
     names = preprocessing.get_feature_names_out().tolist()
     wrapped = champion.named_steps['model']
     estimator = wrapped.estimator if classification else wrapped

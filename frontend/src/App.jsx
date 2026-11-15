@@ -4,6 +4,8 @@ import { useProjectStore } from './store/useProjectStore';
 
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
+import LandingPage from './pages/LandingPage';
+import ProfilePage from './pages/ProfilePage';
 import DashboardPage from './pages/DashboardPage';
 import CreateProjectPage from './pages/CreateProjectPage';
 import ProjectOverviewPage from './pages/ProjectOverviewPage';
@@ -26,23 +28,50 @@ function PrivateRoute({ children }) {
 }
 
 export default function App() {
-  const { authReady, initializeAuth } = useProjectStore();
-  useEffect(() => { initializeAuth(); }, [initializeAuth]);
-  if (!authReady) return <p className="p-8 text-zinc-400">Checking session...</p>;
+  const { authReady, initializeAuth, currentUser } = useProjectStore();
+  useEffect(() => {
+    initializeAuth();
+  }, [initializeAuth]);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-brand-dark-bg text-zinc-300 font-mono text-sm">
+        <div className="flex items-center gap-3">
+          <span className="w-2.5 h-2.5 rounded-full bg-primary animate-ping"></span>
+          <span>Initializing ADS Platform runtime...</span>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <Router>
       <Routes>
-        {/* Auth Route */}
+        {/* Public Landing & Authentication Routes */}
+        <Route path="/landing" element={<LandingPage />} />
         <Route path="/login" element={<LoginPage />} />
 
-        {/* Protected Application Routes */}
+        {/* Root Route: If authenticated go to Dashboard inside Layout; otherwise LandingPage */}
+        <Route
+          path="/"
+          element={
+            currentUser ? (
+              <Layout>
+                <DashboardPage />
+              </Layout>
+            ) : (
+              <LandingPage />
+            )
+          }
+        />
+
+        {/* Protected Application Workspace Routes */}
         <Route
           path="/*"
           element={
             <PrivateRoute>
               <Layout>
                 <Routes>
-                  <Route path="/" element={<DashboardPage />} />
                   <Route path="/create-project" element={<CreateProjectPage />} />
                   <Route path="/overview" element={<ProjectOverviewPage />} />
                   <Route path="/dataset" element={<DatasetIntelligencePage />} />
@@ -55,6 +84,7 @@ export default function App() {
                   <Route path="/assistant" element={<AiAssistantPage />} />
                   <Route path="/registry" element={<ModelRegistryPage />} />
                   <Route path="/monitoring" element={<MonitoringPage />} />
+                  <Route path="/profile" element={<ProfilePage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>

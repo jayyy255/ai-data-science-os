@@ -11,7 +11,7 @@ import threading
 import time
 import uuid
 
-OPERATIONS = frozenset({'train', 'predict', 'explain', 'champion', 'profile', 'validate_csv', 'impute', 'transform', 'monitor', 'probe'})
+OPERATIONS = frozenset({'train', 'predict', 'explain', 'champion', 'profile', 'validate_csv', 'impute', 'transform', 'monitor', 'probe', 'generate_synthetic'})
 MAX_INPUT = 72 * 1024 * 1024
 MAX_OUTPUT = 96 * 1024 * 1024
 MAX_LOG = 256 * 1024

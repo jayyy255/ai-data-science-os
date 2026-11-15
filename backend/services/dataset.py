@@ -2,6 +2,8 @@ import io
 import pandas as pd
 import numpy as np
 
+from services.preprocessing import is_text_column
+
 class DatasetService:
     @staticmethod
     def infer_problem_type(target, requested='auto'):
@@ -46,7 +48,7 @@ class DatasetService:
                 date_shaped = len(samples) > 0 and samples.str.match(r'^\d{4}[-/]\d{1,2}[-/]\d{1,2}').all()
                 if date_shaped and pd.to_datetime(samples, errors='coerce', format='mixed').notna().all():
                     semantic_types[col] = 'datetime'
-                elif len(samples) and (samples.str.len().mean() >= 80 or samples.str.split().str.len().mean() >= 8):
+                elif is_text_column(df[col]):
                     semantic_types[col] = 'text'
                 else:
                     semantic_types[col] = 'categorical'

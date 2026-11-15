@@ -86,7 +86,7 @@ export default function AiAssistantPage() {
               <span className="text-[10px] text-zinc-500 font-mono uppercase block">Active Memory Registers</span>
               <div className="flex justify-between items-center text-[10px] font-mono">
                 <span className="text-zinc-500">Decisions</span>
-                <span className="text-violet-300 font-bold">{project.featureEngineeringDecisions?.length} logged</span>
+                <span className="text-brand-primary font-bold">{project.featureEngineeringDecisions?.length} logged</span>
               </div>
               <div className="flex justify-between items-center text-[10px] font-mono">
                 <span className="text-zinc-500">{project.problemType === 'regression' ? 'Test MSE' : 'Test F1'}</span>
@@ -142,7 +142,7 @@ export default function AiAssistantPage() {
                   min-w-0 p-3.5 rounded-2xl text-sm leading-relaxed border
                   ${isAI
                     ? 'bg-brand-dark-bg/60 border-brand-dark-border/40 text-zinc-200'
-                    : 'bg-brand-primary/10 border-brand-primary/20 text-violet-100'}
+                    : 'bg-brand-primary/10 border-brand-primary/30 text-emerald-100'}
                 `}>
                   {isAI ? (
                     <MarkdownContent>{msg.text}</MarkdownContent>
@@ -178,7 +178,7 @@ export default function AiAssistantPage() {
               <button
                 key={idx}
                 onClick={() => handleSend(chip)}
-                className="text-[10px] font-semibold bg-brand-dark-card hover:bg-brand-dark-border border border-brand-dark-border text-zinc-400 hover:text-zinc-200 py-1.5 px-3 rounded-full transition-all cursor-pointer"
+                className="text-[11px] font-medium bg-brand-dark-card hover:bg-brand-primary/10 border border-brand-dark-border hover:border-brand-primary/30 text-zinc-400 hover:text-brand-primary py-1.5 px-3 rounded-full transition-all cursor-pointer"
               >
                 {chip}
               </button>
@@ -195,7 +195,7 @@ export default function AiAssistantPage() {
               value={inputMsg}
               onChange={(e) => setInputMsg(e.target.value)}
               aria-label="Message to assistant"
-              className="min-w-0 flex-1 bg-brand-dark-bg border border-brand-dark-border focus:border-brand-primary focus:ring-1 focus:ring-brand-primary outline-none py-2 px-3 rounded-xl text-sm font-medium transition-all"
+              className="min-w-0 flex-1 bg-brand-dark-bg border border-brand-dark-border focus:border-brand-primary focus:ring-1 focus:ring-[#8b5cf6] outline-none py-2 px-3 rounded-xl text-sm font-medium transition-all"
               placeholder="Ask about HPO trials or metrics..."
               disabled={loading}
             />
@@ -203,9 +203,9 @@ export default function AiAssistantPage() {
               type="submit"
               aria-label="Send message"
               disabled={loading}
-              className="bg-brand-primary hover:bg-brand-primary-hover p-2.5 rounded-xl text-white transition-all shadow-lg shadow-brand-primary/25 cursor-pointer flex-shrink-0"
+              className="btn-genesis-primary p-2.5 rounded-xl cursor-pointer flex-shrink-0 disabled:opacity-40"
             >
-              <Send className="w-4 h-4 fill-white" />
+              <Send className="w-4 h-4 fill-current text-white" />
             </button>
           </form>
         </div>

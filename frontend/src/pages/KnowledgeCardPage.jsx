@@ -12,6 +12,12 @@ export default function KnowledgeCardPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
+          <div className="flex items-center gap-3 mb-2">
+            <span className="genesis-badge-mint">
+              <span className="genesis-beacon"></span>
+              Living Model Dossier
+            </span>
+          </div>
           <h1 className="text-3xl font-display font-bold text-white tracking-tight">Knowledge Card Dashboard</h1>
           <p className="text-sm text-zinc-400">The centerpiece knowledge representation summarizing the model architecture, preparatives, and memory logs.</p>
         </div>
@@ -19,7 +25,7 @@ export default function KnowledgeCardPage() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => saveBlob(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }), `knowledge_card_${project.id}.json`)}
-            className="flex items-center gap-1.5 bg-brand-primary hover:bg-brand-primary-hover px-4 py-2 rounded-xl text-sm font-bold text-white transition-all cursor-pointer shadow-lg shadow-brand-primary/20"
+            className="btn-genesis-primary flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-bold transition-all cursor-pointer"
           >
             <Archive className="w-4 h-4" />
             Export Card JSON
@@ -54,7 +60,7 @@ export default function KnowledgeCardPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-brand-dark-bg/60 p-3 rounded-xl border border-brand-dark-border/20">
                   <span className="text-[10px] text-zinc-500 font-mono uppercase">Champion Model</span>
-                  <p className="text-sm font-bold text-violet-300 mt-1">{project.bestModel}</p>
+                  <p className="text-sm font-bold text-brand-primary mt-1">{project.bestModel}</p>
                 </div>
                 <div className="bg-brand-dark-bg/60 p-3 rounded-xl border border-brand-dark-border/20">
                   <span className="text-[10px] text-zinc-500 font-mono uppercase">{project.problemType === 'regression' ? 'Test MSE' : 'Test F1 (weighted)'}</span>
@@ -81,7 +87,7 @@ export default function KnowledgeCardPage() {
           <div className="space-y-4">
             <div className="flex items-center justify-between border-b border-brand-dark-border/40 pb-2">
               <div className="flex items-center gap-2">
-                <Database className="w-5 h-5 text-indigo-400" />
+                <Database className="w-5 h-5 text-brand-primary" />
                 <h3 className="font-semibold text-zinc-200 text-sm">Level 2: Technical Specs</h3>
               </div>
               <span className="text-[10px] font-mono text-zinc-500 uppercase bg-zinc-800/80 px-2 py-0.5 rounded border border-brand-dark-border">
@@ -118,7 +124,7 @@ export default function KnowledgeCardPage() {
 
               <div className="bg-brand-dark-bg/60 p-3 rounded-xl border border-brand-dark-border/20 text-xs space-y-1">
                 <span className="text-[10px] text-zinc-500 font-mono uppercase">Top Predictor Features</span>
-                <p className="font-semibold text-violet-300 font-mono">
+                <p className="font-semibold text-brand-primary font-mono">
                   {project.topFeatures?.join(', ')}
                 </p>
               </div>
@@ -135,7 +141,7 @@ export default function KnowledgeCardPage() {
           <div className="space-y-4">
             <div className="flex items-center justify-between border-b border-brand-dark-border/40 pb-2">
               <div className="flex items-center gap-2">
-                <Sliders className="w-5 h-5 text-violet-400" />
+                <Sliders className="w-5 h-5 text-brand-primary" />
                 <h3 className="font-semibold text-zinc-200 text-sm">Level 3: AI & Memory Summary</h3>
               </div>
               <span className="text-[10px] font-mono text-zinc-500 uppercase bg-zinc-800/80 px-2 py-0.5 rounded border border-brand-dark-border">
@@ -146,7 +152,7 @@ export default function KnowledgeCardPage() {
             <div className="space-y-3.5">
               {project.featureEngineeringDecisions?.slice(0, 3).map((dec, i) => (
                 <div key={i} className="border-l-2 border-brand-primary pl-3 text-xs">
-                  <div className="flex justify-between font-bold text-violet-300 mb-0.5 font-display">
+                  <div className="flex justify-between font-bold text-brand-primary mb-0.5 font-display">
                     <span>{dec.feature} &rarr; {dec.overrideActive ? dec.userChoice : dec.decision}</span>
                     <span className="text-[10px] font-mono text-emerald-400">
                       Rule based

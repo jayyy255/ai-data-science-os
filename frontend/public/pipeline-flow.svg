@@ -1,0 +1,53 @@
+<svg fill="none" height="400" viewBox="0 0 800 400" width="800" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter height="140%" id="glow" width="140%" x="-20%" y="-20%">
+      <feGaussianBlur result="blur" stdDeviation="4"></feGaussianBlur>
+      <feComposite in="SourceGraphic" in2="blur" operator="over"></feComposite>
+    </filter>
+    <linearGradient id="violetGradient" x1="0%" x2="100%" y1="0%" y2="100%">
+      <stop offset="0%" stop-color="#7c3aed"></stop>
+      <stop offset="100%" stop-color="#4c1d95"></stop>
+    </linearGradient>
+  </defs>
+  <path d="M120 200 H220" stroke="#7c3aed" stroke-dasharray="8 4" stroke-width="2">
+    <animate attributeName="stroke-dashoffset" dur="1s" from="24" repeatCount="indefinite" to="0"></animate>
+  </path>
+  <path d="M280 200 H380" stroke="#7c3aed" stroke-dasharray="8 4" stroke-width="2">
+    <animate attributeName="stroke-dashoffset" dur="1s" from="24" repeatCount="indefinite" to="0"></animate>
+  </path>
+  <path d="M440 200 H540" stroke="#7c3aed" stroke-dasharray="8 4" stroke-width="2">
+    <animate attributeName="stroke-dashoffset" dur="1s" from="24" repeatCount="indefinite" to="0"></animate>
+  </path>
+  <path d="M600 200 H700" stroke="#7c3aed" stroke-dasharray="8 4" stroke-width="2">
+    <animate attributeName="stroke-dashoffset" dur="1s" from="24" repeatCount="indefinite" to="0"></animate>
+  </path>
+  <g transform="translate(40, 160)">
+    <rect fill="#1e1b4b" height="80" rx="12" stroke="#7c3aed" stroke-width="1" width="80"></rect>
+    <text fill="#f5f3ff" font-family="sans-serif" font-size="10" text-anchor="middle" x="40" y="45">Request</text>
+    <circle cx="40" cy="25" fill="#7c3aed" filter="url(#glow)" r="4"></circle>
+  </g>
+  <g transform="translate(220, 160)">
+    <rect fill="#1e1b4b" height="80" rx="12" stroke="#7c3aed" stroke-width="1" width="80"></rect>
+    <text fill="#f5f3ff" font-family="sans-serif" font-size="10" text-anchor="middle" x="40" y="45">Kafka</text>
+    <text fill="#a78bfa" font-family="sans-serif" font-size="8" text-anchor="middle" x="40" y="60">1 Queued</text>
+  </g>
+  <g transform="translate(380, 160)">
+    <rect fill="#1e1b4b" height="80" rx="12" stroke="#7c3aed" stroke-width="1" width="80"></rect>
+    <text fill="#f5f3ff" font-family="sans-serif" font-size="10" text-anchor="middle" x="40" y="45">Worker</text>
+    <text fill="#10b981" font-family="sans-serif" font-size="8" font-weight="bold" text-anchor="middle" x="40" y="60">ACTIVE</text>
+    <circle cx="70" cy="10" fill="#10b981" filter="url(#glow)" r="4">
+      <animate attributeName="opacity" dur="2s" repeatCount="indefinite" values="1;0.4;1"></animate>
+    </circle>
+  </g>
+  <g transform="translate(540, 140)">
+    <rect fill="#1e1b4b" filter="url(#glow)" height="120" rx="12" stroke="#7c3aed" stroke-width="2" width="100"></rect>
+    <text fill="#f5f3ff" font-family="sans-serif" font-size="10" text-anchor="middle" x="50" y="30">Training</text>
+    <polyline fill="none" points="20,90 40,70 60,85 80,60" stroke="#7c3aed" stroke-width="2"></polyline>
+    <text fill="#a78bfa" font-family="sans-serif" font-size="8" text-anchor="middle" x="50" y="105">Loss: 0.042</text>
+  </g>
+  <g transform="translate(700, 160)">
+    <rect fill="#1e1b4b" height="80" rx="12" stroke="#7c3aed" stroke-width="1" width="80"></rect>
+    <text fill="#f5f3ff" font-family="sans-serif" font-size="10" text-anchor="middle" x="40" y="45">MLflow</text>
+    <path d="M35 55 H45 V65 H35 Z" fill="#7c3aed"></path>
+  </g>
+</svg>

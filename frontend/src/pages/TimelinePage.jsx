@@ -16,6 +16,12 @@ export default function TimelinePage() {
     <div className="space-y-6">
       {/* Header */}
       <div>
+        <div className="flex items-center gap-3 mb-2">
+          <span className="genesis-badge-mint">
+            <span className="genesis-beacon"></span>
+            Immutable Event Ledger
+          </span>
+        </div>
         <h1 className="text-3xl font-display font-bold text-white tracking-tight">Timeline Auditing</h1>
         <p className="text-sm text-zinc-400">Chronological history log of every pipeline trigger, model run, and memory updates.</p>
       </div>
@@ -32,7 +38,7 @@ export default function TimelinePage() {
                 {/* Node icon indicator */}
                 <div className="w-8 h-8 rounded-full bg-brand-dark-card border border-brand-dark-border flex items-center justify-center text-xs font-bold z-10 select-none">
                   <span className={`w-2.5 h-2.5 rounded-full ${
-                    evt.type === 'success' ? 'bg-emerald-500' : evt.type === 'warning' ? 'bg-amber-500' : 'bg-brand-primary'
+                    evt.type === 'success' ? 'bg-brand-primary shadow-[0_0_8px_#8b5cf6]' : evt.type === 'warning' ? 'bg-amber-400' : 'bg-brand-primary'
                   }`} />
                 </div>
 
@@ -69,7 +75,7 @@ export default function TimelinePage() {
                         <FileCode className="w-3.5 h-3.5" />
                         <span>System audit log payload:</span>
                       </div>
-                      <pre className="bg-neutral-950 p-3 rounded-lg border border-brand-dark-border/40 overflow-x-auto text-[10px] font-mono text-violet-300 leading-normal max-w-full">
+                      <pre className="bg-neutral-950 p-3 rounded-lg border border-brand-dark-border/40 overflow-x-auto text-[10px] font-mono text-brand-primary leading-normal max-w-full">
 {JSON.stringify({
   event: evt.title,
   timestamp: evt.time,

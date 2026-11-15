@@ -13,9 +13,12 @@ class GeminiService:
             env_path = Path(__file__).resolve().parents[1] / '.env'
             if env_path.is_file():
                 api_key = dotenv_values(env_path).get('GEMINI_API_KEY') or api_key
-        if api_key:
-            self.client = genai.Client(api_key=api_key, http_options={"timeout": 60000})
+        if api_key and not api_key.startswith(('local-', 'dummy-', 'test-', 'AQ.')):
+            self.client = genai.Client(api_key=api_key, http_options={"timeout": 5000})
             self.client_enabled = True
+        elif api_key:
+            # Fallback for mock or local tokens
+            self.client_enabled = False
         else:
             self.client_enabled = False
 

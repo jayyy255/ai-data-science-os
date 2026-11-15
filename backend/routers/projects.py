@@ -30,6 +30,22 @@ class DecisionOverride(BaseModel):
 class PresignedUrlRequest(BaseModel):
     filename: str
 
+class GenerateSyntheticPayload(BaseModel):
+    method: str = "distribution"
+    n_samples: int = 100
+    count: int = None
+    target: str = None
+    k_neighbors: int = 5
+    random_state: int = 42
+
+class AugmentSyntheticPayload(BaseModel):
+    method: str = "distribution"
+    n_samples: int = 100
+    count: int = None
+    target: str = None
+    k_neighbors: int = 5
+    random_state: int = 42
+
 @router.post("/presigned-upload-url")
 def get_presigned_upload_url(payload: PresignedUrlRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _, response = reserve(storage, db, current_user.username, payload.filename)
@@ -217,7 +233,12 @@ async def create_project(
         feat_type = feat["type"]
         unique_val = feat["unique"]
         
-        if missing_pct > 0:
+        semantic_type = feat.get("semantic_type", "")
+        if semantic_type == "text":
+            rec_decision = "TF-IDF Vectorization"
+            rec_reason = f"Feature '{feat_name}' is unstructured text. TF-IDF vectorization extracts n-gram term frequencies for downstream estimators."
+            confidence = 0.92
+        elif missing_pct > 0:
             rec_decision = "Impute Median"
             rec_reason = f"Feature '{feat_name}' has {missing_pct}% missing values. Imputation is required to preserve data matrix integrity."
             confidence = 0.95
@@ -484,4 +505,189 @@ def download_transformed_dataset(project_id: str, current_user: User = Depends(g
             )
         except Exception:
             raise HTTPException(status_code=500, detail=f"Failed to download transformed dataset: {e}")
+
+
+@router.post("/{project_id}/synthetic/generate")
+def generate_synthetic_data(
+    project_id: str,
+    payload: GenerateSyntheticPayload = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    project = db.query(Project).filter(
+        Project.id == project_id,
+        Project.username == current_user.username
+    ).first()
+    if not project or not project.dataset_path:
+        raise HTTPException(status_code=404, detail="Dataset not found or unauthorized")
+
+    payload = payload or GenerateSyntheticPayload()
+    method = (payload.method or "distribution").strip().lower()
+    count = payload.count or payload.n_samples or 100
+    target_col = payload.target or project.target_variable
+
+    try:
+        raw_bytes = storage.download_file(project.dataset_path)
+        operation_payload = {
+            'method': method,
+            'n_samples': count,
+            'target': target_col,
+            'k_neighbors': payload.k_neighbors or 5,
+            'random_state': payload.random_state or 42,
+        }
+        result, exported, _ = run_operation('generate_synthetic', operation_payload, {'dataset.csv': raw_bytes}, with_audit=True)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except (HTTPException, SandboxError):
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Synthetic data generation failed: {e}")
+
+    filename = f"{project_id}_synthetic.csv"
+    path = storage.upload_dataset(filename, exported['synthetic.csv'])
+    signed_url = storage.generate_presigned_download_url(path)
+
+    preview_rows = result.get('preview_rows', [])
+    columns = result.get('columns', [])
+    summary = result.get('summary', {})
+    synth_count = result.get('synthetic_count', len(preview_rows))
+
+    return {
+        "status": "success",
+        "method": method,
+        "synthetic_count": synth_count,
+        "preview_rows": preview_rows,
+        "rows": preview_rows,
+        "columns": columns,
+        "summary": summary,
+        "download_url": signed_url,
+        "filename": filename
+    }
+
+
+@router.get("/{project_id}/synthetic/download")
+def download_synthetic_dataset(
+    project_id: str,
+    method: str = "distribution",
+    n_samples: int = 100,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    project = db.query(Project).filter(
+        Project.id == project_id,
+        Project.username == current_user.username
+    ).first()
+    if not project or not project.dataset_path:
+        raise HTTPException(status_code=404, detail="Dataset not found or unauthorized")
+
+    filename = f"{project_id}_synthetic.csv"
+    try:
+        if getattr(storage, "client_enabled", True):
+            path = f"s3://{storage.bucket_name}/datasets/{filename}"
+        else:
+            path = f"file://{os.path.abspath(os.path.join(storage.local_fallback_dir, filename))}"
+        try:
+            file_bytes = storage.download_file(path)
+        except Exception:
+            raw_bytes = storage.download_file(project.dataset_path)
+            result, exported, _ = run_operation(
+                'generate_synthetic',
+                {'method': method, 'n_samples': int(n_samples), 'target': project.target_variable},
+                {'dataset.csv': raw_bytes},
+                with_audit=True
+            )
+            file_bytes = exported['synthetic.csv']
+            storage.upload_dataset(filename, file_bytes)
+
+        return StreamingResponse(
+            io.BytesIO(file_bytes),
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to download synthetic dataset: {e}")
+
+
+@router.post("/{project_id}/synthetic/augment")
+def augment_project_dataset(
+    project_id: str,
+    payload: AugmentSyntheticPayload = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    project = db.query(Project).filter(
+        Project.id == project_id,
+        Project.username == current_user.username
+    ).first()
+    if not project or not project.dataset_path:
+        raise HTTPException(status_code=404, detail="Dataset not found or unauthorized")
+
+    if db.query(TrainingJob).filter(TrainingJob.project_id == project_id, TrainingJob.status.in_(['queued', 'running'])).first():
+        raise HTTPException(status_code=409, detail='Wait for training to finish before augmenting dataset')
+
+    payload = payload or AugmentSyntheticPayload()
+    method = (payload.method or "distribution").strip().lower()
+    count = payload.count or payload.n_samples or 100
+    target_col = payload.target or project.target_variable
+
+    try:
+        import pandas as pd
+        from services.synthetic import augment_dataset
+        raw_bytes = storage.download_file(project.dataset_path)
+        original_df = pd.read_csv(io.BytesIO(raw_bytes))
+        orig_len = len(original_df)
+
+        operation_payload = {
+            'method': method,
+            'n_samples': count,
+            'target': target_col,
+            'k_neighbors': payload.k_neighbors or 5,
+            'random_state': payload.random_state or 42,
+        }
+        result, exported, _ = run_operation('generate_synthetic', operation_payload, {'dataset.csv': raw_bytes}, with_audit=True)
+        synthetic_df = pd.read_csv(io.BytesIO(exported['synthetic.csv']))
+        synth_len = len(synthetic_df)
+
+        augmented_df = augment_dataset(original_df, synthetic_df)
+        augmented_bytes = augmented_df.to_csv(index=False).encode('utf-8')
+
+        augmented_filename = f"{project_id}_augmented.csv"
+        new_path = storage.upload_dataset(augmented_filename, augmented_bytes)
+
+        project.dataset_path = new_path
+        project.status = 'Augmented'
+
+        card = db.query(KnowledgeCard).filter_by(project_id=project_id).first()
+        if card:
+            card.rows_count = len(augmented_df)
+            card.balancing_method = method
+
+        if hasattr(cache, 'delete_cached_eda'):
+            cache.delete_cached_eda(project_id)
+        elif hasattr(cache, 'delete'):
+            cache.delete(f"eda:{project_id}")
+
+        db.add(TimelineEvent(
+            project_id=project_id,
+            title='Dataset Augmented',
+            description=f"Augmented dataset with {synth_len} synthetic samples using {method}. Total rows: {len(augmented_df)}.",
+            event_type='success'
+        ))
+        db.commit()
+
+        return {
+            "status": "success",
+            "augmented_count": synth_len,
+            "original_rows": orig_len,
+            "total_rows": len(augmented_df),
+            "dataset_path": new_path,
+            "message": f"Successfully augmented dataset with {synth_len} synthetic samples."
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except (HTTPException, SandboxError):
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to augment dataset: {e}")
+
 

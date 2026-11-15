@@ -1,7 +1,8 @@
 import { downloadFile } from '../api';
 import React, { useState } from 'react';
 import { useProjectStore } from '../store/useProjectStore';
-import { Save, Sparkles, AlertTriangle, Check, ArrowRight, Download, TrendingUp, Loader2 } from 'lucide-react';
+import { Save, Sparkles, AlertTriangle, Check, ArrowRight, Download, TrendingUp, Loader2, FileText } from 'lucide-react';
+import SyntheticDataControl from '../components/SyntheticDataControl';
 
 export default function FeatureEngineeringPage() {
   const { getActiveProject, triggerTraining, applyFeatureTransformation } = useProjectStore();
@@ -10,6 +11,7 @@ export default function FeatureEngineeringPage() {
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(false);
   const [downloadingTransformed, setDownloadingTransformed] = useState(false);
+  const [showSynthetic, setShowSynthetic] = useState(false);
 
   // Local state overrides selection
   const [overrides, setOverrides] = useState({});
@@ -40,6 +42,7 @@ export default function FeatureEngineeringPage() {
     catch (err) { alert(err.message); }
     finally { setDownloadingTransformed(false); }
   };
+
   const handleSave = async () => {
     setSaving(true); setSuccess(false);
     try {
@@ -48,6 +51,21 @@ export default function FeatureEngineeringPage() {
       setSuccess(true);
     } catch (err) { alert(err.response?.data?.detail || err.message); }
     finally { setSaving(false); }
+  };
+
+  // Helper to detect NLP/text features
+  const isNlpFeature = (featureName, dec) => {
+    const featObj = project.features?.find(f => f.name === featureName);
+    const sem = String(featObj?.semantic_type || '').toLowerCase();
+    const typ = String(featObj?.type || '').toLowerCase();
+    const decStr = String(dec?.decision || '').toLowerCase();
+    const reasonStr = String(dec?.reason || '').toLowerCase();
+    const choiceStr = String(dec?.userChoice || '').toLowerCase();
+
+    return sem === 'text' || sem === 'nlp' || typ === 'text' || typ.includes('string') ||
+           decStr.includes('tfidf') || decStr.includes('text') ||
+           reasonStr.includes('text') || reasonStr.includes('nlp') ||
+           choiceStr.includes('tfidf');
   };
 
   // Check if any feature has a transformed state
@@ -59,10 +77,19 @@ export default function FeatureEngineeringPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-display font-bold text-white tracking-tight">Feature Engineering</h1>
-          <p className="text-sm text-zinc-400">Manage automated transformations, evaluate correlation metrics, and commit custom overrides.</p>
+          <p className="text-sm text-zinc-400">Manage automated transformations, NLP text pipelines, and commit custom overrides.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowSynthetic(prev => !prev)}
+            className="flex items-center gap-1.5 bg-brand-primary/10 hover:bg-brand-primary/20 border border-brand-primary/40 px-4 py-2 rounded-xl text-sm font-bold text-brand-primary transition-all cursor-pointer shadow-sm"
+          >
+            <Sparkles className="w-4 h-4 text-brand-primary" />
+            {showSynthetic ? 'Hide Synthetic Studio' : 'Generate Synthetic Data'}
+          </button>
+
           {hasTransformedFeatures && (
             <button
               onClick={handleDownloadTransformed}
@@ -94,11 +121,18 @@ export default function FeatureEngineeringPage() {
         </div>
       </div>
 
+      {/* Synthetic Data Generation Studio (collapsible/toggleable) */}
+      {showSynthetic && (
+        <div className="animate-fade-in">
+          <SyntheticDataControl onClose={() => setShowSynthetic(false)} />
+        </div>
+      )}
+
       {/* Summary Stat */}
       <div className="bg-brand-dark-surface border border-brand-dark-border rounded-xl p-4 flex flex-col md:flex-row justify-between gap-4">
         <div className="flex items-center gap-2 text-sm text-zinc-400">
-          <Sparkles className="w-4.5 h-4.5 text-brand-primary" />
-          <span>Recommendations use missing values and column types. Review them for your modeling goal.</span>
+          <Sparkles className="w-4.5 h-4.5 text-brand-primary shrink-0" />
+          <span>Recommendations use missing values, text analysis, and column types. Review them for your modeling goal.</span>
         </div>
         <div className="text-xs font-mono text-zinc-500 self-end md:self-center">
           Decisions and training results are saved in the project database.
@@ -111,6 +145,7 @@ export default function FeatureEngineeringPage() {
           const currentChoice = overrides[dec.feature] !== undefined ? overrides[dec.feature] : (dec.overrideActive ? (dec.userChoice || '') : 'recommended');
           const isPendingApply = overrides[dec.feature] !== undefined && overrides[dec.feature] !== (dec.overrideActive ? dec.userChoice : 'recommended');
           const metrics = dec.comparisonMetrics;
+          const isNlp = isNlpFeature(dec.feature, dec);
 
           return (
             <div
@@ -118,13 +153,23 @@ export default function FeatureEngineeringPage() {
               className={`bg-brand-dark-surface border rounded-xl p-5 flex flex-col justify-between transition-all ${
                 dec.overrideActive
                   ? 'border-amber-500/30 shadow-md shadow-amber-500/2'
-                  : 'border-brand-dark-border'
+                  : isNlp
+                    ? 'border-brand-primary/30'
+                    : 'border-brand-dark-border'
               }`}
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between">
                   <div>
-                    <span className="text-[10px] font-mono uppercase text-zinc-500">Feature Variable</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono uppercase text-zinc-500">Feature Variable</span>
+                      {isNlp && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-primary/10 text-brand-primary border border-brand-primary/30">
+                          <FileText className="w-3 h-3 text-brand-primary" />
+                          Text / NLP
+                        </span>
+                      )}
+                    </div>
                     <h3 className="font-semibold text-zinc-200 font-mono text-base">{dec.feature}</h3>
                   </div>
                   <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
@@ -138,13 +183,31 @@ export default function FeatureEngineeringPage() {
 
                 <div className="space-y-1">
                   <span className="text-[10px] font-mono text-zinc-500 uppercase">Recommended Action</span>
-                  <p className="text-sm font-semibold text-violet-300">{dec.decision}</p>
+                  <p className="text-sm font-semibold text-brand-primary">{dec.decision}</p>
                 </div>
 
                 <div className="space-y-1">
                   <span className="text-[10px] font-mono text-zinc-500 uppercase">Reasoning Basis</span>
                   <p className="text-xs text-zinc-400 leading-relaxed">{dec.reason}</p>
                 </div>
+
+                {/* NLP Strategy Indicator Callout */}
+                {isNlp && (
+                  <div className="p-3 rounded-lg bg-violet-950/30 border border-brand-primary/25 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-mono uppercase text-brand-primary font-bold flex items-center gap-1.5">
+                        <Sparkles className="w-3 h-3 text-brand-primary" />
+                        Text Strategy Indicator
+                      </span>
+                      <span className="text-[10px] font-mono text-white bg-violet-500/20 border border-brand-primary/30 px-1.5 py-0.5 rounded">
+                        TF-IDF & NLP
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-300 leading-normal">
+                      Extracts token n-grams (1-2), applies sublinear term frequency scaling, and handles missing text tokens automatically.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Evaluation Comparison Panel */}
@@ -193,7 +256,12 @@ export default function FeatureEngineeringPage() {
               {/* Form Controls / Dropdowns for user choice overrides */}
               <div className="mt-5 pt-3 border-t border-brand-dark-border/40 space-y-3">
                 <div className="flex flex-col gap-3">
-                  <span className="text-xs text-zinc-500 font-mono">Transformation Strategy:</span>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs text-zinc-500 font-mono">Transformation Strategy:</span>
+                    {isNlp && (
+                      <span className="text-[10px] font-mono text-brand-primary">TF-IDF Recommended</span>
+                    )}
+                  </div>
                   <div className="flex min-w-0 items-center gap-2 w-full">
                     <select
                       aria-label={`Transformation for ${dec.feature}`}
@@ -202,12 +270,24 @@ export default function FeatureEngineeringPage() {
                       className="min-w-0 bg-brand-dark-bg border border-brand-dark-border hover:border-brand-dark-border rounded-lg text-xs font-semibold text-zinc-300 py-1.5 px-2.5 outline-none cursor-pointer flex-1"
                     >
                       <option value="recommended">Apply Recommended</option>
-                      <option value="Impute Median">Median Imputation</option>
-                      <option value="Impute Mean">Mean Imputation</option>
-                      <option value="One-Hot Encoding">One-Hot Encoding</option>
-                      <option value="Standard Scaling">Standard Scaling</option>
-                      <option value="Keep Raw">Keep Raw</option>
-                      <option value="Discretize Binning">Discretize / Binning</option>
+                      {isNlp ? (
+                        <>
+                          <option value="TF-IDF Vectorization">TF-IDF Vectorization</option>
+                          <option value="Text Feature Extraction">Text Feature Extraction</option>
+                          <option value="Keep Raw">Keep Raw</option>
+                          <option value="One-Hot Encoding">One-Hot Encoding</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="Impute Median">Median Imputation</option>
+                          <option value="Impute Mean">Mean Imputation</option>
+                          <option value="One-Hot Encoding">One-Hot Encoding</option>
+                          <option value="Standard Scaling">Standard Scaling</option>
+                          <option value="Keep Raw">Keep Raw</option>
+                          <option value="Discretize Binning">Discretize / Binning</option>
+                          <option value="TF-IDF Vectorization">TF-IDF Vectorization</option>
+                        </>
+                      )}
                     </select>
 
                     <button

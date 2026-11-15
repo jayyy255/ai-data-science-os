@@ -71,6 +71,15 @@ export const useProjectStore = create((set, get) => ({
       return { success: true };
     } catch (err) { return { success: false, error: errorMessage(err) }; }
   },
+  updateProfile: async ({ fullName, email, password }) => {
+    try {
+      const { data } = await api.put('/auth/profile', { full_name: fullName, email, password: password || undefined });
+      const updatedUser = { ...get().currentUser, ...data.user };
+      localStorage.setItem('aidso-user', JSON.stringify(updatedUser));
+      set({ currentUser: updatedUser, error: '' });
+      return { success: true, user: data.user };
+    } catch (err) { return { success: false, error: errorMessage(err) }; }
+  },
   signup: async (fullName, username, email, password) => {
     try {
       const { data } = await api.post('/auth/signup', { full_name: fullName, username, email, password });

@@ -38,6 +38,11 @@ class LogoutRequest(BaseModel):
 class ForgotPasswordRequest(BaseModel):
     email: str
 
+class UpdateProfileRequest(BaseModel):
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+    password: Optional[str] = None
+
 def set_session_cookies(response: Response, token: str):
     response.set_cookie(
         key="reviewer.sid",
@@ -61,6 +66,36 @@ def get_me(current_user: Optional[User] = Depends(get_optional_current_user)):
     if not current_user:
         return {"user": None}
     return {
+        "user": {
+            "email": current_user.email,
+            "username": current_user.username,
+            "fullName": current_user.full_name
+        }
+    }
+
+@router.put("/profile")
+def update_profile(
+    payload: UpdateProfileRequest,
+    current_user: Optional[User] = Depends(get_optional_current_user),
+    db: Session = Depends(get_db)
+):
+    if not current_user:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
+    if payload.full_name is not None and payload.full_name.strip():
+        current_user.full_name = payload.full_name.strip()
+    if payload.email is not None and payload.email.strip():
+        if '@' not in payload.email:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Valid email required")
+        existing = db.query(User).filter(User.email == payload.email.strip(), User.id != current_user.id).first()
+        if existing:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email is already registered")
+        current_user.email = payload.email.strip()
+    if payload.password and len(payload.password.encode('utf-8')) >= 8:
+        current_user.password_hash = hash_password(payload.password)
+    db.commit()
+    db.refresh(current_user)
+    return {
+        "status": "success",
         "user": {
             "email": current_user.email,
             "username": current_user.username,

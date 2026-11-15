@@ -59,6 +59,12 @@ export default function TrainingPage() {
       {/* Header */}
       <div className="page-heading flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div>
+          <div className="flex items-center gap-3 mb-2">
+            <span className="genesis-badge-mint">
+              <span className="genesis-beacon"></span>
+              Autonomous Model Engine
+            </span>
+          </div>
           <h1 className="text-3xl font-display font-bold text-white tracking-tight">Model Training & HPO</h1>
           <p className="text-sm text-zinc-400">Asynchronous database queue training pipeline and Optuna HPO optimization.</p>
         </div>
@@ -81,9 +87,9 @@ export default function TrainingPage() {
 
             <button
               onClick={handleStartTraining}
-              className="flex items-center gap-1.5 bg-brand-primary hover:bg-brand-primary-hover px-5 py-2.5 rounded-xl text-sm font-bold text-white transition-all cursor-pointer shadow-lg shadow-brand-primary/20"
+              className="btn-genesis-primary flex items-center gap-2 px-6 py-2.5 text-xs font-bold transition-all cursor-pointer"
             >
-              <Play className="w-4 h-4 fill-white" />
+              <Play className="w-4 h-4 fill-current" />
               Start Training Job
             </button>
           </div>
@@ -101,14 +107,14 @@ export default function TrainingPage() {
           <div className="flex justify-between items-center text-xs font-mono">
             <div className="flex items-center gap-2 text-zinc-300">
               <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
-              <span>Current Task: <strong className="text-violet-300">{currentTrainingModel}</strong></span>
+              <span>Current Task: <strong className="text-brand-primary">{currentTrainingModel}</strong></span>
             </div>
             <span className="text-zinc-500 font-bold">{trainedCount} of {totalModels} models completed ({progressPercent}%)</span>
           </div>
 
           <div className="w-full bg-brand-dark-bg h-2.5 rounded-full overflow-hidden border border-brand-dark-border/40">
             <div
-              className="bg-brand-primary h-full transition-all duration-500 shadow-[0_0_8px_rgba(124,58,237,0.5)]"
+              className="bg-brand-primary h-full transition-all duration-500 shadow-[0_0_12px_rgba(139,92,246,0.6)]"
               style={{ width: `${Math.max(5, progressPercent)}%` }}
             ></div>
           </div>
@@ -120,7 +126,7 @@ export default function TrainingPage() {
         <button
           onClick={() => setActiveTab('pipeline')}
           className={`pb-2.5 text-sm font-semibold transition-all cursor-pointer ${
-            activeTab === 'pipeline' ? 'border-b-2 border-brand-primary text-violet-300' : 'text-zinc-500 hover:text-zinc-300'
+            activeTab === 'pipeline' ? 'border-b-2 border-brand-primary text-brand-primary' : 'text-zinc-500 hover:text-zinc-300'
           }`}
         >
           Training Pipeline
@@ -128,7 +134,7 @@ export default function TrainingPage() {
         <button
           onClick={() => setActiveTab('trials')}
           className={`pb-2.5 text-sm font-semibold transition-all cursor-pointer ${
-            activeTab === 'trials' ? 'border-b-2 border-brand-primary text-violet-300' : 'text-zinc-500 hover:text-zinc-300'
+            activeTab === 'trials' ? 'border-b-2 border-brand-primary text-brand-primary' : 'text-zinc-500 hover:text-zinc-300'
           }`}
         >
           HPO Trials
@@ -139,7 +145,17 @@ export default function TrainingPage() {
       {activeTab === 'pipeline' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            {['Uploaded dataset', 'Train / validation / test split', 'Model fitting & comparison', 'Saved inference pipelines'].map((stage, index) => <div key={stage} className="bg-brand-dark-surface border border-brand-dark-border rounded-xl p-5"><span className="text-violet-400 font-mono">{index+1}</span><p className="mt-2 text-sm">{stage}</p></div>)}
+            {['Uploaded dataset', 'Train / validation / test split', 'Model fitting & comparison', 'Saved inference pipelines'].map((stage, index) => (
+              <div key={stage} className="bg-brand-dark-surface border border-brand-dark-border rounded-xl p-5 relative overflow-hidden group hover:border-brand-primary/40 transition-colors">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="w-6 h-6 rounded-full bg-brand-primary/10 border border-brand-primary/30 text-brand-primary text-xs font-mono font-bold flex items-center justify-center">
+                    {index + 1}
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-500 uppercase">Phase {index + 1}</span>
+                </div>
+                <p className="text-sm font-semibold text-zinc-200">{stage}</p>
+              </div>
+            ))}
           </div>
 
           {/* Model Comparison Benchmark Status Panel */}
@@ -175,7 +191,7 @@ export default function TrainingPage() {
 
                     <div className="pt-2">
                       <span className="text-[10px] text-zinc-500 font-mono">{getMetricLabel()}:</span>
-                      <p className="text-sm font-bold font-mono text-violet-300">
+                      <p className="text-sm font-bold font-mono text-brand-primary">
                         {modelData.metric !== null ? modelData.metric.toFixed(4) : 'N/A'}
                       </p>
                     </div>
@@ -220,7 +236,7 @@ export default function TrainingPage() {
                           className={`h-full transition-all duration-1000 ${
                             modelName === project.bestModel
                               ? 'bg-brand-primary'
-                              : 'bg-brand-primary/40'
+                              : 'bg-brand-primary/30'
                           }`}
                         />
                         <span className="ml-3 font-mono font-bold text-[10px] text-zinc-400">
@@ -254,7 +270,7 @@ export default function TrainingPage() {
                   <tr key={idx} className="hover:bg-brand-dark-card/40 transition-colors">
                     <td className="p-4 font-semibold text-zinc-100 font-mono">Trial #{tr.trial}</td><td className="p-4">{tr.model || 'Random Forest'}</td>
                     <td className="p-4">
-                      <code className="text-xs bg-brand-dark-bg border border-brand-dark-border px-2 py-1 rounded text-violet-300 font-mono">
+                      <code className="text-xs bg-brand-dark-bg border border-brand-dark-border px-2 py-1 rounded text-brand-primary font-mono">
                         {JSON.stringify(tr.params)}
                       </code>
                     </td>
@@ -296,7 +312,7 @@ export default function TrainingPage() {
           </div>
           <button
             onClick={() => fetchProjectJobs(project.id)}
-            className="text-xs text-brand-primary hover:text-violet-300 font-semibold flex items-center gap-1 cursor-pointer"
+            className="text-xs text-brand-primary hover:text-brand-primary font-semibold flex items-center gap-1 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Refresh History
@@ -327,7 +343,7 @@ export default function TrainingPage() {
                     <tr key={job.id} className="hover:bg-brand-dark-bg/20 font-mono">
                       <td className="py-3 px-3 font-semibold">#{job.id}</td>
                       <td className="py-3 px-3 text-zinc-400 font-semibold">{job.model_type}</td>
-                      <td className="py-3 px-3 text-violet-400 font-bold">{job.imputation_method || 'Median'}</td>
+                      <td className="py-3 px-3 text-brand-primary font-bold">{job.imputation_method || 'Median'}</td>
                       <td className="py-3 px-3">
                         <span className={`px-2 py-0.5 rounded-full font-semibold ${
                           isCompleted
@@ -341,7 +357,7 @@ export default function TrainingPage() {
                           {job.status}{job.metrics_json?.error && <span className="ml-2 text-red-400">{job.metrics_json.error}</span>}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-violet-300 font-bold">
+                      <td className="py-3 px-3 text-brand-primary font-bold">
                         {job.metrics_json?.best_metric != null ? job.metrics_json.best_metric.toFixed(4) : 'N/A'}
                       </td>
                       <td className="py-3 px-3 text-zinc-500">

@@ -1,10 +1,12 @@
 """Shared, train-fitted preprocessing for inference and transformation previews."""
 import numpy as np
 import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer, KNNImputer
 from sklearn.preprocessing import OneHotEncoder, OrdinalEncoder, StandardScaler, KBinsDiscretizer
+from sklearn.feature_extraction.text import TfidfVectorizer
 
 class KNNImputerPreservingNames(KNNImputer):
     """Keep feature names aligned with output when all-empty columns are retained."""
@@ -16,7 +18,116 @@ class KNNImputerPreservingNames(KNNImputer):
             return np.asarray(names, dtype=object)
         return super().get_feature_names_out(input_features)
 
-CHOICES = {'Impute Median', 'Impute Mean', 'One-Hot Encoding', 'Standard Scaling', 'Keep Raw', 'Discretize Binning'}
+class TextTfidfVectorizer(BaseEstimator, TransformerMixin):
+    """TF-IDF vectorizer for tabular text columns with no network dependencies."""
+    def __init__(self, prefix='text', max_features=32, ngram_range=(1, 2)):
+        self.prefix = prefix
+        self.max_features = max_features
+        self.ngram_range = ngram_range
+        self.vectorizer = None
+        self.feature_names_ = None
+
+    def fit(self, X, y=None):
+        if isinstance(X, pd.DataFrame): s = X.iloc[:, 0]
+        elif isinstance(X, pd.Series): s = X
+        elif isinstance(X, np.ndarray): s = pd.Series(X.ravel())
+        else: s = pd.Series(list(X))
+        s_str = s.fillna('').astype(str).tolist()
+        vec = TfidfVectorizer(
+            max_features=self.max_features,
+            ngram_range=self.ngram_range,
+            token_pattern=r'(?u)\b\w+\b',
+            sublinear_tf=True
+        )
+        try:
+            vec.fit(s_str)
+            names = vec.get_feature_names_out()
+            if len(names) == 0:
+                self.vectorizer = None
+                self.feature_names_ = np.array([self.prefix + '_tfidf_empty'], dtype=object)
+            else:
+                self.vectorizer = vec
+                self.feature_names_ = np.array([self.prefix + '_tfidf_' + name.replace(' ', '_') for name in names], dtype=object)
+        except ValueError:
+            self.vectorizer = None
+            self.feature_names_ = np.array([self.prefix + '_tfidf_empty'], dtype=object)
+        return self
+
+    def transform(self, X):
+        if isinstance(X, pd.DataFrame): s = X.iloc[:, 0]
+        elif isinstance(X, pd.Series): s = X
+        elif isinstance(X, np.ndarray): s = pd.Series(X.ravel())
+        else: s = pd.Series(list(X))
+        s_str = s.fillna('').astype(str).tolist()
+        if self.vectorizer is None:
+            return np.zeros((len(s_str), 1), dtype=float)
+        res = self.vectorizer.transform(s_str)
+        if hasattr(res, 'toarray'):
+            return res.toarray().astype(float)
+        return np.asarray(res, dtype=float)
+
+    def get_feature_names_out(self, input_features=None):
+        prefix = input_features[0] if input_features is not None and len(input_features) > 0 else self.prefix
+        if self.vectorizer is not None:
+            names = self.vectorizer.get_feature_names_out()
+            return np.array([prefix + '_tfidf_' + name.replace(' ', '_') for name in names], dtype=object)
+        return self.feature_names_ if self.feature_names_ is not None else np.array([prefix + '_tfidf_empty'], dtype=object)
+
+class TextFeatureExtractor(BaseEstimator, TransformerMixin):
+    """Text summary and structural feature extraction for unstructured columns."""
+    def __init__(self, prefix='text'):
+        self.prefix = prefix
+        self.feature_names_ = None
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X):
+        if isinstance(X, pd.DataFrame): s = X.iloc[:, 0]
+        elif isinstance(X, pd.Series): s = X
+        elif isinstance(X, np.ndarray): s = pd.Series(X.ravel())
+        else: s = pd.Series(list(X))
+        s_str = s.fillna('').astype(str)
+        char_len = s_str.str.len().to_numpy()
+        word_count = s_str.map(lambda x: len(x.split())).to_numpy()
+        avg_word_len = char_len / np.maximum(1, word_count)
+        digit_count = s_str.str.count(r'\d').to_numpy()
+        upper_count = s_str.str.count(r'[A-Z]').to_numpy()
+        punct_count = s_str.str.count(r'[^\w\s]').to_numpy()
+        unique_words = s_str.map(lambda x: len(set(x.lower().split()))).to_numpy()
+        return np.column_stack([char_len, word_count, avg_word_len, digit_count, upper_count, punct_count, unique_words]).astype(float)
+
+    def get_feature_names_out(self, input_features=None):
+        name = input_features[0] if input_features is not None and len(input_features) > 0 else self.prefix
+        return np.array([
+            name + '_char_len', name + '_word_count', name + '_avg_word_len',
+            name + '_digit_count', name + '_upper_count', name + '_punct_count',
+            name + '_unique_words'
+        ], dtype=object)
+
+CHOICES = {
+    'Impute Median', 'Impute Mean', 'One-Hot Encoding', 'Standard Scaling',
+    'Keep Raw', 'Discretize Binning',
+    'TF-IDF Vectorization', 'Text Feature Extraction',
+    'TF-IDF', 'Text Features'
+}
+
+def is_text_column(series):
+    if pd.api.types.is_numeric_dtype(series):
+        return False
+    samples = series.dropna().astype(str).head(100)
+    if len(samples) == 0:
+        return False
+    date_shaped = samples.str.match(r'^\d{4}[-/]\d{1,2}[-/]\d{1,2}').all()
+    if date_shaped and pd.to_datetime(samples, errors='coerce', format='mixed').notna().all():
+        return False
+    mean_words = samples.str.split().str.len().mean()
+    mean_len = samples.str.len().mean()
+    if mean_len >= 80 or mean_words >= 8:
+        return True
+    if mean_words >= 4 and mean_len >= 30 and (series.nunique() / max(1, len(series.dropna()))) > 0.3:
+        return True
+    return False
 
 def build_preprocessor(frame, decisions=None, method='Median'):
     decisions = decisions or {}
@@ -34,11 +145,18 @@ def build_preprocessor(frame, decisions=None, method='Median'):
     for index, column in enumerate(frame.columns):
         if column in knn_columns: continue
         numeric = pd.api.types.is_numeric_dtype(frame[column])
-        choice = decisions.get(column, 'Standard Scaling' if numeric else 'One-Hot Encoding')
+        is_text = not numeric and is_text_column(frame[column])
+        default_choice = 'Standard Scaling' if numeric else ('TF-IDF Vectorization' if is_text else 'One-Hot Encoding')
+        choice = decisions.get(column, default_choice)
         if choice not in CHOICES:
             raise ValueError(f'Unsupported transformation: {choice}')
         steps = []
-        if numeric:
+        if choice in {'TF-IDF Vectorization', 'TF-IDF'}:
+            steps.append(('tfidf', TextTfidfVectorizer(prefix=column, max_features=32)))
+        elif choice in {'Text Feature Extraction', 'Text Features'}:
+            steps.append(('extract', TextFeatureExtractor(prefix=column)))
+            steps.append(('scale', StandardScaler()))
+        elif numeric:
             if method == 'KNN' and choice not in {'Impute Mean', 'Impute Median'}:
                 imputer = KNNImputerPreservingNames(n_neighbors=5, keep_empty_features=True)
             else:
@@ -56,7 +174,7 @@ def build_preprocessor(frame, decisions=None, method='Median'):
                 steps.append(('encode', OrdinalEncoder(handle_unknown='use_encoded_value', unknown_value=-1)))
                 if choice == 'Standard Scaling': steps.append(('scale', StandardScaler()))
         transforms.append((f'feature{index}', Pipeline(steps), [column]))
-    return ColumnTransformer(transforms, verbose_feature_names_out=False)
+    return ColumnTransformer(transforms, verbose_feature_names_out=False, sparse_threshold=0)
 
 def clean_frame(frame):
     frame = frame.copy().replace([np.inf, -np.inf], np.nan)
@@ -68,6 +186,8 @@ def transformed_preview(frame, target, decisions):
     features = clean_frame(frame.drop(columns=[target]))
     preprocessor = build_preprocessor(features, decisions)
     values = preprocessor.fit_transform(features)
+    if hasattr(values, 'toarray'):
+        values = values.toarray()
     output = pd.DataFrame(values, columns=preprocessor.get_feature_names_out(), index=frame.index)
     output[target] = frame[target]
     return output

@@ -1,3 +1,6 @@
+from dotenv import load_dotenv
+load_dotenv()
+
 import uvicorn
 import os
 from fastapi import FastAPI, Depends
@@ -10,6 +13,7 @@ from routers.training import router as training_router
 from routers.chat import router as chat_router
 from routers.auth import router as auth_router
 from routers.inference import router as inference_router
+from routers.serving import router as serving_router
 
 from database.schema import initialize_database
 from sqlalchemy import text
@@ -64,6 +68,7 @@ app.include_router(training_router)
 app.include_router(chat_router)
 app.include_router(auth_router)
 app.include_router(inference_router)
+app.include_router(serving_router)
 # Storage diagnostics are not exposed as a public data endpoint.
 
 @app.get('/api/system')

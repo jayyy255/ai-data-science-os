@@ -7,6 +7,8 @@ import numpy as np
 import pandas as pd
 from services.preprocessing import clean_frame, transformed_preview
 
+OPERATIONS = frozenset({'train', 'predict', 'explain', 'champion', 'profile', 'validate_csv', 'impute', 'transform', 'monitor', 'probe', 'generate_synthetic'})
+
 def predict(payload, files):
     model = pickle.loads(files['model.pkl'])
     required = model.named_steps['preprocess'].feature_names_in_.tolist()
@@ -33,6 +35,7 @@ def explain(payload, files):
     row = frame.drop(columns=[payload['target']]).iloc[[row_index]]
     preprocessing = model.named_steps['preprocess']
     values = preprocessing.transform(row)
+    if hasattr(values, 'toarray'): values = values.toarray()
     names = preprocessing.get_feature_names_out().tolist()
     classification = payload['problem_type'] == 'classification'
     wrapped = model.named_steps['model']
@@ -48,6 +51,7 @@ def explain(payload, files):
         else:
             if values.shape[1] > 128: raise ValueError('Too many transformed features for interactive permutation SHAP')
             background = preprocessing.transform(frame.drop(columns=[payload['target']]).head(20))
+            if hasattr(background, 'toarray'): background = background.toarray()
             explainer = shap.Explainer(estimator.predict_proba if classification else estimator.predict,
                                       background, algorithm='permutation', seed=42)
             explanation = explainer(values, max_evals=max(2 * values.shape[1] + 1, 20)).values
@@ -75,6 +79,7 @@ def champion(payload, files):
         from sklearn.inspection import permutation_importance
         frame = clean_frame(pd.read_csv(io.BytesIO(files['dataset.csv']))).dropna(subset=[payload['target']]).head(30)
         features = preprocessor.transform(frame.drop(columns=[payload['target']]))
+        if hasattr(features, 'toarray'): features = features.toarray()
         target = wrapped.encoder_.transform(frame[payload['target']]) if payload['problem_type'] == 'classification' else frame[payload['target']]
         importance = np.maximum(permutation_importance(estimator, features, target, n_repeats=2, random_state=42).importances_mean, 0)
         method = 'Permutation importance'
@@ -193,6 +198,44 @@ def execute(operation, payload, files):
         return {'uid': os.getuid(), 'environment_keys': sorted(os.environ), 'prior_marker': prior_marker,
                 'read_only_root': readonly, 'network_blocked': network_blocked,
                 'working_directory': os.getcwd(), 'status': Path('/proc/self/status').read_text()}, {}
+    if operation == 'generate_synthetic':
+        from services.synthetic import generate_synthetic
+        frame = pd.read_csv(io.BytesIO(files['dataset.csv']))
+        method = payload.get('method', 'distribution')
+        n_samples = payload.get('n_samples') or payload.get('count')
+        if n_samples is not None:
+            n_samples = int(n_samples)
+        target = payload.get('target')
+        k_neighbors = int(payload.get('k_neighbors', 5))
+        random_state = int(payload.get('random_state', 42))
+
+        synth_df, summary = generate_synthetic(
+            frame,
+            method=method,
+            n_samples=n_samples,
+            target_col=target,
+            k_neighbors=k_neighbors,
+            random_state=random_state,
+        )
+        def _clean_nans(val):
+            if isinstance(val, float) and (np.isnan(val) or np.isinf(val)):
+                return None
+            if isinstance(val, dict):
+                return {k: _clean_nans(v) for k, v in val.items()}
+            if isinstance(val, list):
+                return [_clean_nans(v) for v in val]
+            return val
+
+        raw_preview = synth_df.where(pd.notnull(synth_df), None).head(100).to_dict(orient='records')
+        preview_rows = _clean_nans(raw_preview)
+        csv_bytes = synth_df.to_csv(index=False).encode('utf-8')
+        result = {
+            'summary': _clean_nans(summary),
+            'preview_rows': preview_rows,
+            'columns': list(synth_df.columns),
+            'synthetic_count': len(synth_df),
+        }
+        return result, {'synthetic.csv': csv_bytes}
     raise ValueError('Unsupported sandbox operation')
 
 

@@ -2,6 +2,8 @@ import os
 import sys
 import time
 from datetime import datetime, timedelta
+from dotenv import load_dotenv
+load_dotenv()
 
 # Add root directory to sys.path
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

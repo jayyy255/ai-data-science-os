@@ -24,6 +24,7 @@ class Project(Base):
     decisions = relationship("DecisionMemory", back_populates="project", cascade="all, delete-orphan")
     timeline_events = relationship("TimelineEvent", back_populates="project", cascade="all, delete-orphan")
     knowledge_card = relationship("KnowledgeCard", back_populates="project", uselist=False, cascade="all, delete-orphan")
+    api_keys = relationship("ApiKey", back_populates="project", cascade="all, delete-orphan")
 
 
 class DecisionMemory(Base):
@@ -140,3 +141,25 @@ class DatasetUpload(Base):
     approved_path = Column(String, nullable=True)
     scan_engine = Column(String, nullable=True)
     validated_at = Column(DateTime, nullable=True)
+
+
+class ApiKey(Base):
+    __tablename__ = 'api_keys'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(String, ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = Column(String, nullable=False, default='Default')
+    key_hash = Column(String, nullable=False, index=True)
+    key_prefix = Column(String, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=True)
+    revoked = Column(Boolean, default=False)
+    last_used_at = Column(DateTime, nullable=True)
+
+    project = relationship("Project", back_populates="api_keys")
+
+    @staticmethod
+    def hash_key(raw_key: str) -> str:
+        import hashlib
+        return hashlib.sha256(raw_key.strip().encode('utf-8')).hexdigest()
+

@@ -52,3 +52,15 @@ class RedisCacheService:
     def set_cached_eda(self, project_id: str, eda_data: dict):
         key = f"eda:{project_id}"
         self.set(key, eda_data, expire_seconds=7200)  # cache EDA profiles for 2 hours
+
+    def delete(self, key: str):
+        if self.redis_enabled:
+            try:
+                self.client.delete(key)
+                return
+            except Exception as e:
+                print(f"Redis DELETE error for key '{key}': {e}")
+        self.in_memory_fallback.pop(key, None)
+
+    def delete_cached_eda(self, project_id: str):
+        self.delete(f"eda:{project_id}")
