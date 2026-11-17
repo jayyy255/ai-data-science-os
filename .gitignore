@@ -48,3 +48,7 @@ tmp/
 E:\code\projects\ai-data-science-os\tmp
 .runtime/
 *.log
+
+# Generated design-skill check output (browser profiles, screenshots)
+.taste-skill/
+frontend/public/.taste-skill/

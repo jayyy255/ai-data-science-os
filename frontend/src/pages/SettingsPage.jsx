@@ -27,10 +27,10 @@ export default function SettingsPage() {
           <div className="flex items-center gap-3 mb-2">
             <span className="genesis-badge-mint">
               <span className="genesis-beacon"></span>
-              Platform Infrastructure & Health
+              Services
             </span>
           </div>
-          <h1 className="text-3xl font-display font-bold text-white tracking-tight">System Status</h1>
+          <h1 className="text-3xl font-display font-bold text-white tracking-tight">System status</h1>
           <p className="text-sm text-zinc-400 mt-1">
             Real-time diagnostics, sandbox engine status, and database cluster telemetry.
           </p>
@@ -81,11 +81,11 @@ export default function SettingsPage() {
                   className="bg-brand-dark-bg/60 border border-brand-dark-border/60 rounded-xl p-4 flex flex-col justify-between space-y-2"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono text-zinc-400 uppercase tracking-wider">
+                    <span className="text-[13px] text-zinc-400">
                       {key.replaceAll('_', ' ')}
                     </span>
                     <span
-                      className={`w-2 h-2 rounded-full ${isHealthy ? 'bg-brand-primary shadow-[0_0_6px_#8b5cf6]' : 'bg-amber-400'}`}
+                      className={`w-2 h-2 rounded-full ${isHealthy ? 'bg-brand-primary shadow-[0_0_6px_#4f97dc]' : 'bg-amber-400'}`}
                     />
                   </div>
                   <div className="text-sm font-bold font-mono text-zinc-100 truncate">

@@ -55,7 +55,7 @@ export default function EdaPage() {
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-3xl font-display font-bold text-white tracking-tight">Automated EDA</h1>
+        <h1 className="text-3xl font-display font-bold text-white tracking-tight">Exploratory analysis</h1>
         <p className="text-sm text-zinc-400">Statistical profiling, unstructured NLP inspection, and dataset operations.</p>
       </div>
 
@@ -151,23 +151,23 @@ export default function EdaPage() {
                           <stop offset="95%" stopColor="var(--chart-primary)" stopOpacity={0}/>
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
                       <XAxis dataKey="bin" stroke="var(--chart-axis)" fontSize={11} />
                       <YAxis stroke="var(--chart-axis)" fontSize={11} />
                       <Tooltip
-                        contentStyle={{ backgroundColor: '#18181b', borderColor: '#3f3f46', borderRadius: '12px' }}
-                        labelStyle={{ color: '#d8e5ff', fontWeight: 'bold' }}
+                        contentStyle={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-hover)', borderRadius: '4px', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                        labelStyle={{ color: 'var(--ink)', fontWeight: 600 }}
                       />
                       <Area type="monotone" dataKey="count" stroke="var(--chart-primary)" strokeWidth={2} fillOpacity={1} fill="url(#colorFeature)" />
                     </AreaChart>
                   ) : (
                     <BarChart data={distributionData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
                       <XAxis dataKey="bin" stroke="var(--chart-axis)" fontSize={11} />
                       <YAxis stroke="var(--chart-axis)" fontSize={11} />
                       <Tooltip
-                        contentStyle={{ backgroundColor: '#18181b', borderColor: '#3f3f46', borderRadius: '12px' }}
-                        itemStyle={{ color: '#fff' }}
+                        contentStyle={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-hover)', borderRadius: '4px', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                        itemStyle={{ color: 'var(--ink)' }}
                       />
                       <Bar dataKey="count" fill="var(--chart-primary)" radius={[8, 8, 0, 0]} maxBarSize={50} />
                     </BarChart>
@@ -186,12 +186,12 @@ export default function EdaPage() {
               <div className="h-64 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={classData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
                     <XAxis dataKey="name" stroke="var(--chart-axis)" fontSize={11} />
                     <YAxis stroke="var(--chart-axis)" fontSize={11} />
                     <Tooltip
-                      contentStyle={{ backgroundColor: '#18181b', borderColor: '#3f3f46', borderRadius: '12px' }}
-                      itemStyle={{ color: '#fff' }}
+                      contentStyle={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border-hover)', borderRadius: '4px', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+                      itemStyle={{ color: 'var(--ink)' }}
                     />
                     <Bar dataKey="count" radius={[8, 8, 0, 0]} maxBarSize={60}>
                       {classData.map((_, index) => (
@@ -223,7 +223,7 @@ export default function EdaPage() {
                 {textFeatures.map((tf) => (
                   <div key={tf.name} className="flex items-center gap-2 bg-brand-dark-bg/80 border border-brand-primary/30 rounded-lg px-3 py-1.5 text-xs">
                     <span className="font-mono font-bold text-zinc-200">{tf.name}</span>
-                    <span className="bg-violet-500/20 text-brand-primary text-[10px] font-semibold px-1.5 py-0.5 rounded uppercase">
+                    <span className="bg-sky-500/20 text-brand-primary text-[13px] font-semibold px-1.5 py-0.5 rounded">
                       Text / NLP
                     </span>
                     <span className="text-zinc-500 text-[10px]">
@@ -369,7 +369,7 @@ export default function EdaPage() {
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-zinc-500 uppercase">{f.type}</p>
+                          <p className="text-[13px] text-zinc-500">{f.type}</p>
                           {isNlp && (
                             <p className="text-[10px] text-brand-primary font-mono">Strategy: TF-IDF Impute</p>
                           )}
@@ -401,7 +401,7 @@ export default function EdaPage() {
               <div className="overflow-x-auto" role="region" aria-label="Scrollable data table" tabIndex={0}>
                 <table className="w-full text-left text-sm border-collapse">
                   <thead>
-                    <tr className="border-b border-brand-dark-border text-zinc-500 text-xs uppercase font-mono">
+                    <tr className="border-b border-brand-dark-border text-zinc-500 text-[13px]">
                       <th className="py-2.5 px-3">Method</th>
                       <th className="py-2.5 px-3">F1 Improvement</th>
                       <th className="py-2.5 px-3">Mean Squared Error</th>
@@ -415,28 +415,28 @@ export default function EdaPage() {
                       <td className="py-3 px-3 text-emerald-400 font-mono font-bold">+1.2%</td>
                       <td className="py-3 px-3 font-mono text-zinc-400">0.124</td>
                       <td className="py-3 px-3 font-mono text-zinc-500">0.05s</td>
-                      <td className="py-3 px-3"><span className="text-[10px] bg-zinc-800 text-zinc-400 py-0.5 px-2 rounded-full font-bold uppercase tracking-wider">Standard</span></td>
+                      <td className="py-3 px-3"><span className="text-[13px] bg-zinc-800 text-zinc-400 py-0.5 px-2 rounded-full font-bold">Standard</span></td>
                     </tr>
                     <tr className="hover:bg-brand-dark-bg/20">
                       <td className="py-3 px-3 font-semibold text-zinc-200 font-mono">Mean Imputation</td>
                       <td className="py-3 px-3 text-emerald-400 font-mono font-bold">+0.8%</td>
                       <td className="py-3 px-3 font-mono text-zinc-400">0.131</td>
                       <td className="py-3 px-3 font-mono text-zinc-500">0.04s</td>
-                      <td className="py-3 px-3"><span className="text-[10px] bg-zinc-800 text-zinc-400 py-0.5 px-2 rounded-full font-bold uppercase tracking-wider">Alternative</span></td>
+                      <td className="py-3 px-3"><span className="text-[13px] bg-zinc-800 text-zinc-400 py-0.5 px-2 rounded-full font-bold">Alternative</span></td>
                     </tr>
                     <tr className="hover:bg-brand-dark-bg/20">
                       <td className="py-3 px-3 font-semibold text-zinc-200 font-mono">Mode Imputation</td>
                       <td className="py-3 px-3 text-red-400 font-mono font-bold">-0.3%</td>
                       <td className="py-3 px-3 font-mono text-zinc-400">0.145</td>
                       <td className="py-3 px-3 font-mono text-zinc-500">0.02s</td>
-                      <td className="py-3 px-3"><span className="text-[10px] bg-red-500/10 text-red-400 py-0.5 px-2 rounded-full font-bold uppercase tracking-wider">Not Recommended</span></td>
+                      <td className="py-3 px-3"><span className="text-[13px] bg-red-500/10 text-red-400 py-0.5 px-2 rounded-full font-bold">Not Recommended</span></td>
                     </tr>
                     <tr className="hover:bg-brand-dark-bg/20 bg-brand-primary/10">
                       <td className="py-3 px-3 font-semibold text-brand-primary font-mono">KNN Imputation</td>
                       <td className="py-3 px-3 text-emerald-400 font-mono font-bold">+2.4%</td>
                       <td className="py-3 px-3 font-mono text-brand-primary font-bold">0.118</td>
                       <td className="py-3 px-3 font-mono text-zinc-500">1.82s</td>
-                      <td className="py-3 px-3"><span className="text-[10px] bg-emerald-500/10 text-emerald-400 py-0.5 px-2 rounded-full font-bold uppercase tracking-wider">Champion (Best)</span></td>
+                      <td className="py-3 px-3"><span className="text-[13px] bg-emerald-500/10 text-emerald-400 py-0.5 px-2 rounded-full font-bold">Champion (Best)</span></td>
                     </tr>
                   </tbody>
                 </table>
@@ -470,7 +470,7 @@ export default function EdaPage() {
                 {/* Download button */}
                 <button
                   onClick={handleDownloadImputed}
-                  className="bg-brand-primary hover:bg-brand-primary-hover text-white px-5 py-2 rounded-xl text-sm font-semibold transition-all cursor-pointer shadow-lg shadow-[#8b5cf6]/20"
+                  className="bg-brand-primary hover:bg-brand-primary-hover text-white px-5 py-2 rounded-xl text-sm font-semibold transition-all cursor-pointer shadow-lg shadow-[#4f97dc]/20"
                 >
                   Download Imputed CSV
                 </button>

@@ -11,6 +11,19 @@ from services.preprocessing import build_preprocessor, clean_frame
 from pipeline.kafka_worker import EncodedClassifier
 import optuna
 
+def library_versions():
+    """Versions of the libraries a pickled model needs; loading it with others can change its predictions."""
+    import platform
+    from importlib.metadata import PackageNotFoundError, version
+    found = {'python': platform.python_version()}
+    for package in ('scikit-learn', 'xgboost', 'lightgbm', 'pandas', 'numpy', 'scipy'):
+        try:
+            found[package] = version(package)
+        except PackageNotFoundError:
+            pass
+    return found
+
+
 def train(data, config, storage):
     target, problem_type = config['target'], config['problem_type']
     imputation_method = config.get('imputation_method', 'Median')
@@ -40,11 +53,40 @@ def train(data, config, storage):
     X_fit, X_val, y_fit, y_val = train_test_split(X_train, y_train, test_size=max(.25, y_train.nunique()/len(y_train)) if classification else .25, random_state=43, stratify=y_train if classification else None)
     def metric(actual, predictions):
         return float(f1_score(actual, predictions, average='weighted', zero_division=0)) if classification else float(mean_squared_error(actual, predictions))
+    screening = []
+    if imputation_method == 'Auto':
+        # Combination search: score each imputation strategy with a fixed, fast probe model on the
+        # validation rows, then run the full family search with the best one.
+        from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+        numeric_missing = X_train.select_dtypes('number').isna().any().any()
+        candidates = ['Median', 'Mean'] + (['KNN'] if len(X_train) <= 20000 else []) if numeric_missing else ['Median']
+        for candidate in candidates:
+            probe = (RandomForestClassifier if classification else RandomForestRegressor)(n_estimators=80, max_depth=10, random_state=42, n_jobs=2)
+            estimator = EncodedClassifier(probe) if classification else probe
+            fitted = Pipeline([('preprocess', build_preprocessor(X_train, choices, candidate)), ('model', estimator)]).fit(X_fit, y_fit)
+            screening.append({'imputation': candidate, 'validation_metric': metric(y_val, fitted.predict(X_val))})
+        best = (max if classification else min)(screening, key=lambda item: item['validation_metric'])
+        imputation_method = best['imputation']
+        events.append({'event': 'imputation_screening', 'candidates': screening, 'selected': imputation_method,
+                       'reason': 'only one strategy applies: there are no missing numeric values' if len(screening) == 1
+                       else f"{imputation_method} scored best on validation with a fixed probe model"})
     def pipeline(estimator):
         if classification: estimator = EncodedClassifier(estimator)
         return Pipeline([('preprocess', build_preprocessor(X_train, choices, imputation_method)), ('model', estimator)])
-    from services.model_search import model_factories, TRIALS_PER_MODEL
-    factories = model_factories(classification)
+    from services.model_search import model_factories, Traits, TRIALS_PER_MODEL
+    if classification:
+        shares = y_train.value_counts(normalize=True)
+        traits = Traits(classes=int(len(shares)), imbalanced=bool(shares.iloc[0] > .7 or shares.iloc[-1] < .15), rows=len(frame))
+    else:
+        numeric_target = pd.to_numeric(y_train, errors='coerce').dropna()
+        spread = float(numeric_target.std() or 0)
+        share = float(((numeric_target - numeric_target.mean()).abs() > 3 * spread).mean()) if spread > 0 else 0.0
+        traits = Traits(rows=len(frame), target_outliers=share > .01)
+    factories = model_factories(classification, traits, config.get('models'))
+    if not factories: raise ValueError('None of the requested models can be trained in this environment')
+    family_info = {'task': problem_type, 'models': list(factories),
+                   'traits': {'classes': traits.classes, 'imbalanced': traits.imbalanced} if classification else {'target_outliers': traits.target_outliers}}
+    events.append({'event': 'model_family', **family_info})
     comparison = {name: {'status': 'Idle', 'metric': None} for name in factories}
     record_comparison(comparison)
     trained = {}
@@ -112,4 +154,4 @@ def train(data, config, storage):
     score = comparison[champion_name]['metric']
     selection = {'selected_model': champion_name, 'basis': 'validation', 'metric': 'weighted F1' if classification else 'MSE', 'direction': 'maximize' if classification else 'minimize', 'validation_score': comparison[champion_name]['validation_metric'], 'test_score': comparison[champion_name]['metric'], 'reason': f"Selected {champion_name} by {'highest validation weighted F1' if classification else 'lowest validation MSE'}; held-out test scores did not determine selection."}
     events.append({'event': 'champion_selected', **selection})
-    return {'execution_log': events, 'model_selection': selection, 'best_model': champion_name, 'best_f1': score if classification else None, 'best_mse': None if classification else score, 'best_accuracy': comparison[champion_name]['accuracy'], 'trials_run': len(trained), 'hpo_trials': trials, 'top_features': [item['feature'] for item in global_importance[:8]], 'shap_global': global_importance, 'shap_local': local, 'model_path': comparison[champion_name]['artifact_path'], 'models_comparison': comparison}
+    return {'environment': library_versions(), 'execution_log': events, 'model_family': family_info, 'imputation': {'method': imputation_method, 'screening': screening}, 'model_selection': selection, 'best_model': champion_name, 'best_f1': score if classification else None, 'best_mse': None if classification else score, 'best_accuracy': comparison[champion_name]['accuracy'], 'trials_run': len(trained), 'hpo_trials': trials, 'top_features': [item['feature'] for item in global_importance[:8]], 'shap_global': global_importance, 'shap_local': local, 'model_path': comparison[champion_name]['artifact_path'], 'models_comparison': comparison}

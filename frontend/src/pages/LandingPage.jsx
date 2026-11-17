@@ -1,551 +1,424 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import ThemeToggle from '../components/ThemeToggle';
-import { useProjectStore } from '../store/useProjectStore';
-import { 
-  BrainCircuit, ArrowRight, Zap, Shield, Cpu, Activity, 
-  Terminal, Sparkles, CheckCircle2, RefreshCw, BarChart2, 
-  Layers, Lock, Database
-} from 'lucide-react';
+import Halftone from '../components/Halftone';
+import { useReveal } from '../components/useReveal';
 
-export default function LandingPage() {
-  const currentUser = useProjectStore((state) => state.currentUser);
+/*
+ * Public landing page. Structure and motion after north.cloud (big grotesk display,
+ * halftone art, mono labels, hairline blueprint cells, pinned steps); warmth after
+ * sereinwealth.com (serif italic accents, a floating frosted pill nav, soft tinted sections,
+ * words that light up on scroll, a panel that widens as it scrolls in, a card rail with
+ * a progress line). Colour: gradients between #2C6CBC and #71C3F7 with glass panels.
+ * One way in: every button goes to the login page, which offers sign in or create account.
+ */
+
+const STAGES = [
+  { title: 'Upload', body: 'Your CSV goes to a private quarantine. Type checks and validation run in an isolated sandbox before anything is stored or read by the agent.' },
+  { title: 'Prepare', body: 'The agent profiles every column, then drops empty, constant and identifier-like fields, evens out skewed numbers, vectorises free text and encodes categories.' },
+  { title: 'Train', body: 'Five models chosen for the task, classification or regression, are tuned with Bayesian search. Imputation strategies are screened first and the best one is kept.' },
+  { title: 'Register', body: 'The verified champion is saved as an immutable version with its preprocessing, parameters and scores, ready to download as a pickle file.' },
+  { title: 'Ask', body: 'Question any project in plain language. Answers come from the project’s own records: data profile, training runs, selection evidence and drift checks.' },
+];
+
+// One texture per layer, top to bottom (north's stacked slabs each carry their own surface).
+const SLAB_TEXTURES = ['topo', 'lines', 'grid', 'dots', 'stars'];
+
+const FEATURES = [
+  { shape: 'ring', title: 'Models chosen for the task', body: 'Classification and regression each get their own five-model lineup. Imbalanced targets add class weighting; outlier-heavy targets add robust losses.' },
+  { shape: 'ellipse', title: 'Every step on the record', body: 'Each decision the agent makes, from a dropped column to a champion switch, is written to the project timeline with its reason.' },
+  { shape: 'star', title: 'Isolated by default', body: 'Training, profiling and inference run in single-use containers with no network, a read-only filesystem and no access to your credentials.' },
+  { shape: 'sphere', title: 'One file to take away', body: 'Every registered version keeps its preprocessing and model together, so the pickle you download predicts on raw rows.' },
+  { shape: 'terrain', title: 'Answers from your records', body: 'Ask why a model won or which columns matter. Replies cite the project’s own runs, reports and drift checks.' },
+];
+
+const COMPARISON = {
+  agent: ['Columns profiled and prepared automatically', 'Imputation strategies screened on validation data', 'Five task-specific models tuned per run', 'Champion verified, registered and downloadable', 'Full audit trail of every decision'],
+  manual: ['Hand-written cleaning scripts per dataset', 'One imputation guess, rarely revisited', 'A single favourite model, tuned by feel', 'Pickles passed around without provenance', 'Decisions remembered, not recorded'],
+};
+
+/** Scrolls to a section on this page (plain "#id" links would be read as routes by the HashRouter). */
+function goTo(id) {
+  return (event) => {
+    event.preventDefault();
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+}
+
+function SectionLink({ to, className, children }) {
+  return <a href={`#/landing`} onClick={goTo(to)} className={className}>{children}</a>;
+}
+
+/** Scroll progress (0..1) of an element through the viewport, from its top entering to its bottom leaving. */
+function useScrollProgress(ref, { start = 1, end = 0 } = {}) {
+  const [progress, setProgress] = useState(0);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const box = element.getBoundingClientRect();
+      const from = window.innerHeight * start;
+      const to = window.innerHeight * end - box.height;
+      const value = (from - box.top) / Math.max(1, from - to);
+      setProgress(Math.min(1, Math.max(0, value)));
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(update); };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onScroll); cancelAnimationFrame(frame); };
+  }, [ref, start, end]);
+  return progress;
+}
+
+function Header() {
+  // Over the light sections the glass turns pale and the text dark, so the nav stays readable.
+  const [overLight, setOverLight] = useState(false);
+  useEffect(() => {
+    let frame = 0;
+    const check = () => {
+      frame = 0;
+      const y = 44;
+      setOverLight([...document.querySelectorAll('.section-steel, .section-cream')].some((el) => {
+        const box = el.getBoundingClientRect();
+        return box.top <= y && box.bottom >= y;
+      }));
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(check); };
+    check();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(frame); };
+  }, []);
+  return (
+    <header className="fixed top-4 inset-x-0 z-50 flex justify-center px-4">
+      <div className={`nav-pill ${overLight ? 'nav-pill--light' : ''}`}>
+        <Link to="/" className="flex items-baseline gap-2" aria-label="ADS home">
+          <span className="font-display text-[20px] font-semibold tracking-tight text-[var(--ink)]">ADS</span>
+          <span className="hidden lg:inline font-serif italic text-[17px] text-[var(--muted)]">automated data science</span>
+        </Link>
+        <nav className="hidden md:flex items-center gap-6 font-mono text-[12px] text-[var(--ink-secondary)]" aria-label="Sections">
+          <SectionLink to="pipeline" className="hover:text-[var(--ink)]">Pipeline</SectionLink>
+          <SectionLink to="capabilities" className="hover:text-[var(--ink)]">Capabilities</SectionLink>
+          <SectionLink to="compare" className="hover:text-[var(--ink)]">Why an agent</SectionLink>
+        </nav>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <Link to="/login" className="btn-solid btn-solid--sm">Sign in</Link>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function Hero() {
+  return (
+    <section className="relative min-h-[100svh] pt-[96px] overflow-hidden">
+      <Halftone variant="lines" color="--muted" spacing={7} className="absolute inset-0 w-full h-full opacity-50" />
+      <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[var(--bg)] pointer-events-none" />
+      <div className="relative max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 pt-10 pb-10 flex flex-col min-h-[calc(100svh-96px)]">
+        <p className="eyebrow line-in" style={{ animationDelay: '40ms' }}>Autonomous machine learning for tabular data</p>
+        <h1 className="display-xl mt-6">
+          <span className="block overflow-hidden"><span className="block line-in" style={{ animationDelay: '120ms' }}>The autonomous</span></span>
+          <span className="block overflow-hidden pl-[10vw]"><span className="block line-in" style={{ animationDelay: '220ms' }}><span className="serif-accent">data science</span></span></span>
+          <span className="block overflow-hidden"><span className="block line-in" style={{ animationDelay: '320ms' }}>Agent</span></span>
+        </h1>
+        <div className="mt-auto pt-10 grid gap-8 md:grid-cols-[1fr_minmax(0,380px)] md:items-end">
+          <div className="flex flex-wrap items-center gap-3 line-in" style={{ animationDelay: '560ms' }}>
+            <Link to="/login" className="btn-solid">Get started <ArrowRight className="w-4 h-4" /></Link>
+            <SectionLink to="pipeline" className="btn-track">See how it works</SectionLink>
+          </div>
+          <p className="glass rounded-[20px] p-6 text-[16px] leading-relaxed text-[var(--ink-secondary)] line-in" style={{ animationDelay: '660ms' }}>
+            Upload a CSV and describe your goal. The agent prepares the data, trains models built for your task, keeps the best combination and hands you a registered model to download.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const STATEMENT = [
+  ['Imagine'], ['an'], ['analyst'], ['who'], ['quietly'], ['takes'], ['care'], ['of'], ['the'],
+  ['cleaning,', true], ['the', true], ['tuning', true], ['and'], ['the'], ['paperwork,', true],
+  ['so'], ['you'], ['can'], ['focus'], ['on'], ['the'], ['question.'],
+];
+
+function Statement() {
+  const ref = useRef(null);
+  const progress = useScrollProgress(ref, { start: 0.85, end: 0.55 });
+  const lit = Math.round(progress * STATEMENT.length);
+  return (
+    <section className="section-cream relative">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10">
+        <div className="bp-cell border-t-0 px-6 sm:px-10 py-24 sm:py-32">
+          <p className="eyebrow mb-10">You bring the goal</p>
+          <h2 ref={ref} className="word-light serif-display text-[clamp(2.4rem,5.4vw,5.4rem)] max-w-[15ch]" aria-label={STATEMENT.map(([word]) => word).join(' ')}>
+            {STATEMENT.map(([word, accent], index) => (
+              <React.Fragment key={index}>
+                <span aria-hidden="true" className={`${accent ? 'serif-accent' : ''} ${index < lit ? 'is-lit' : ''}`}>{word}</span>{' '}
+              </React.Fragment>
+            ))}
+          </h2>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ScaleCard() {
+  const ref = useRef(null);
+  const progress = useScrollProgress(ref, { start: 1, end: 0.35 });
+  return (
+    <section className="section-cream pb-24">
+      <div ref={ref} className="scale-card relative h-[78vh] min-h-[520px] text-white" style={{ '--p': progress, background: 'var(--grad)' }}>
+        <Halftone variant="terrain" color="#ffffff" spacing={7} className="absolute inset-0 w-full h-full opacity-50" label="Dot-matrix landscape" />
+        <div className="absolute inset-x-0 bottom-0 p-8 sm:p-12 grid md:grid-cols-[1fr_minmax(0,380px)] gap-6 items-end">
+          <p className="font-display font-semibold uppercase tracking-[-0.04em] leading-[0.9] text-[clamp(2.2rem,5vw,5rem)]">
+            We do the<br /><span className="font-serif italic normal-case font-normal">data science</span>
+          </p>
+          <p className="rounded-[20px] p-6 font-mono text-[13px] leading-relaxed text-white border border-white/30 bg-white/10 backdrop-blur-xl shadow-[inset_0_1px_0_rgba(255,255,255,.3)]">
+            The agent reads the dataset profile, quality issues and target balance before it touches anything. Every action after that is chosen from what it found, not from a fixed script.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Capabilities() {
+  const ref = useReveal();
+  const bars = Array.from({ length: 64 }, (_, index) => 18 + Math.round(Math.abs(Math.sin(index * 0.77) * 46 + Math.cos(index * 0.31) * 22)));
+  return (
+    <section ref={ref} id="capabilities">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10">
+        <div className="grid md:grid-cols-2">
+          <div className="bp-cell p-6 sm:p-10">
+            <p className="eyebrow">Capabilities</p>
+            <h2 className="display-md mt-6 reveal">Built for<br /><span className="serif-accent">results</span></h2>
+            <p className="mt-6 text-lg max-w-md text-[var(--ink-secondary)] reveal reveal-delay-1">From a raw CSV to a registered model, with the evidence for every decision kept alongside it.</p>
+            <svg viewBox="0 0 320 90" className="mt-10 w-full h-24 reveal reveal-delay-2" role="img" aria-label="Hyperparameter trial scores">
+              <defs><linearGradient id="bars-grad" x1="0" x2="1"><stop offset="0" stopColor="#2c6cbc" /><stop offset="1" stopColor="#71c3f7" /></linearGradient></defs>
+              {bars.map((height, index) => <rect key={index} x={index * 5} y={90 - height} width="1.6" height={height} fill="url(#bars-grad)" opacity={0.45 + (index % 7) / 14} />)}
+            </svg>
+          </div>
+          <dl className="bp-cell grid grid-cols-2">
+            {[
+              ['5', 'models tuned per task'], ['25', 'search trials per run'],
+              ['0', 'network access during training'], ['1', 'file to download: your model'],
+            ].map(([value, label], index) => (
+              <div key={label} className={`p-6 sm:p-10 flex flex-col justify-between reveal reveal-delay-${index % 3} ${index < 2 ? 'border-b' : ''} ${index % 2 === 0 ? 'border-r' : ''} border-[var(--grid-line)]`}>
+                <dt className="sr-only">{label}</dt>
+                <dd className="font-display text-6xl sm:text-7xl font-semibold tracking-[-0.05em] grad-text w-fit">{value}</dd>
+                <dd className="mt-6 font-mono text-[12px] text-[var(--muted)]">{label}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Pipeline() {
+  const sectionRef = useRef(null);
+  const [active, setActive] = useState(0);
+  const [pinned, setPinned] = useState(true);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const onScroll = () => {
+      if (!desktop.matches) return;
+      const box = section.getBoundingClientRect();
+      const travel = box.height - window.innerHeight;
+      if (travel <= 0) return;
+      const progress = Math.min(0.999, Math.max(0, -box.top / travel));
+      setActive(Math.floor(progress * STAGES.length));
+    };
+    const onMedia = () => setPinned(desktop.matches);
+    onMedia();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    desktop.addEventListener('change', onMedia);
+    return () => { window.removeEventListener('scroll', onScroll); desktop.removeEventListener('change', onMedia); };
+  }, []);
 
   return (
-    <div className="min-h-screen font-body antialiased">
-      {/* Fixed Sticky Header */}
-      <header className="fixed top-0 w-full z-50 bg-brand-dark-surface/85 backdrop-blur-xl border-b border-brand-dark-border/40 shadow-sm">
-        <div className="h-16 max-w-7xl mx-auto px-6 lg:px-12 flex items-center justify-between">
-          {/* Logo */}
-          <Link to="/" className="flex items-center gap-3 group">
-            <div className="w-9 h-9 rounded-xl bg-primary text-white flex items-center justify-center font-display font-black text-sm tracking-tight shadow-md group-hover:scale-105 transition-transform">
-              ADS
+    <section id="pipeline" ref={sectionRef} className="section-steel mt-24" style={{ height: pinned ? `${STAGES.length * 70 + 30}vh` : 'auto' }}>
+      <div className={`${pinned ? 'sticky top-0 h-screen pt-[88px]' : 'py-16'} max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10 flex flex-col`}>
+        <div className="grid md:grid-cols-2 gap-6 items-end pb-8">
+          <h2 className="display-md">From upload<br />to model</h2>
+          <p className="font-mono text-[14px] leading-relaxed text-[var(--ink-secondary)] max-w-md">One goal in, one registered model out. The agent decides the steps in between.</p>
+        </div>
+        <div className="grid lg:grid-cols-2 gap-10 flex-1 min-h-0 items-center">
+          <div className="hidden lg:block" aria-hidden="true">
+            <div className="slab-stack">
+              {STAGES.map((stage, index) => (
+                <div key={stage.title} className={`slab slab--${SLAB_TEXTURES[index]} ${index === active ? 'is-active' : ''}`}
+                  style={{ top: `${index * 13}%`, zIndex: STAGES.length - index, transform: `translateX(-50%) rotateX(58deg) rotateZ(-45deg) translateZ(${index === active ? 34 : 0}px)` }} />
+              ))}
             </div>
-            <div className="flex flex-col">
-              <span className="font-display font-bold text-base tracking-tight text-white leading-tight">
-                Automated Data Science
-              </span>
-              <span className="text-[10px] font-mono uppercase text-zinc-400 tracking-wider">
-                Platform v4.19
-              </span>
-            </div>
-          </Link>
+          </div>
+          <ol className="self-stretch flex flex-col justify-center">
+            {STAGES.map((stage, index) => {
+              const open = index === active;
+              return (
+                <li key={stage.title} className="np-row">
+                  <button type="button" className="w-full flex items-center justify-between gap-4 pl-6 pr-2 py-5 text-left" aria-expanded={open} onClick={() => setActive(index)}>
+                    <span className="np-title text-[26px]">{stage.title}</span>
+                    <span className="font-mono text-[18px] leading-none">{open ? '−' : '+'}</span>
+                  </button>
+                  <div className={`grid transition-[grid-template-rows] duration-500 ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+                    <p className="overflow-hidden pl-6 pr-10 font-mono text-[13px] leading-relaxed text-[var(--ink-secondary)] max-w-xl"><span className="block pb-6">{stage.body}</span></p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      </div>
+    </section>
+  );
+}
 
-          {/* Navigation Links */}
-          <nav className="hidden md:flex items-center gap-8 text-sm font-medium">
-            <a href="#platform" className="text-primary font-semibold">Platform</a>
-            <a href="#console-preview" className="text-zinc-400 hover:text-white transition-colors">Engines &amp; Console</a>
-            <a href="#benchmarks" className="text-zinc-400 hover:text-white transition-colors">Benchmarks</a>
-            <a href="#architecture" className="text-zinc-400 hover:text-white transition-colors">Architecture</a>
-          </nav>
-
-          {/* Right Controls */}
-          <div className="flex items-center gap-3">
-            <ThemeToggle />
-
-            {currentUser ? (
-              <Link
-                to="/"
-                className="btn-genesis-primary px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <span>Open Console</span>
-                <ArrowRight className="w-3.5 h-3.5 text-white" />
-              </Link>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="hidden sm:inline-flex text-xs font-medium text-zinc-300 hover:text-white px-3 py-1.5 transition-colors"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  to="/login"
-                  className="btn-genesis-primary px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <span>Launch Engine</span>
-                  <Zap className="w-3.5 h-3.5 text-white" />
-                </Link>
-              </>
-            )}
+function Features() {
+  const railRef = useRef(null);
+  const [state, setState] = useState({ progress: 0, start: true, end: false });
+  const onScroll = () => {
+    const rail = railRef.current;
+    const max = rail.scrollWidth - rail.clientWidth;
+    const left = rail.scrollLeft;
+    setState({ progress: max > 0 ? left / max : 1, start: left <= 2, end: left >= max - 2 });
+  };
+  useEffect(() => { onScroll(); }, []);
+  const move = (direction) => {
+    const rail = railRef.current;
+    const card = rail.firstElementChild;
+    rail.scrollBy({ left: direction * (card ? card.getBoundingClientRect().width + 20 : 360), behavior: 'smooth' });
+  };
+  return (
+    <section className="relative py-24 overflow-hidden">
+      <div className="orb orb--a w-[40vw] h-[40vw] -left-[10vw] top-[20%]" />
+      <div className="orb orb--b w-[30vw] h-[30vw] right-0 bottom-0" style={{ animationDelay: '-8s' }} />
+      <div className="relative max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10">
+        <div className="flex flex-wrap items-end justify-between gap-6 mb-10">
+          <h2 className="display-md">What the agent<br /><span className="serif-accent">takes care of</span></h2>
+          <div className="flex gap-2">
+            <button type="button" className="rail-btn" onClick={() => move(-1)} disabled={state.start} aria-label="Previous"><ArrowLeft className="w-4 h-4" /></button>
+            <button type="button" className="rail-btn" onClick={() => move(1)} disabled={state.end} aria-label="Next"><ArrowRight className="w-4 h-4" /></button>
           </div>
         </div>
-      </header>
-
-      {/* Main Landing Content */}
-      <main className="w-full pt-16" id="platform">
-        {/* Top Ambient Glow Field */}
-        <div className="relative w-full overflow-hidden">
-          <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[850px] h-[450px] bg-gradient-to-tr from-secondary/20 via-primary/25 to-transparent blur-3xl pointer-events-none rounded-full"></div>
-
-          {/* Section 1: Hero Stage */}
-          <section className="relative max-w-7xl mx-auto px-6 lg:px-12 pt-12 pb-20">
-            <div className="flex flex-col items-center text-center max-w-4xl mx-auto mb-14">
-              {/* Telemetry Status Pill */}
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-dark-surface border border-brand-dark-border shadow-sm mb-6">
-                <span className="w-2 h-2 rounded-full bg-primary animate-pulse"></span>
-                <span className="font-code-sm text-code-sm text-primary uppercase font-medium tracking-wide">
-                  Kernel Runtime v4.19 • Real-Time Synthetic Pipeline
-                </span>
-                <span className="font-label-sm text-label-sm px-1.5 py-0.5 rounded bg-primary/10 text-primary font-mono font-bold">
-                  H100 SXM5
-                </span>
+        <div ref={railRef} className="rail" onScroll={onScroll}>
+          {FEATURES.map((feature, index) => (
+            <article key={feature.title} className="group glass rounded-[24px] p-8 flex flex-col min-h-[420px] transition-transform duration-500 hover:-translate-y-1">
+              <div className="flex items-start justify-between">
+                <span className="font-mono text-[12px] text-[var(--muted)]">0{index + 1}</span>
+                <Halftone variant={feature.shape} color="#71c3f7" spacing={6} className="w-36 h-36 -mr-2 -mt-2 transition-transform duration-700 group-hover:scale-105" />
               </div>
-
-              {/* Hero Headline */}
-              <h1 className="font-headline-xl text-4xl sm:text-6xl tracking-tight text-white font-extrabold mb-6 leading-tight">
-                Intelligence <span className="bg-gradient-to-r from-primary via-primary-container to-secondary-container bg-clip-text text-transparent">Reimagined</span>
-              </h1>
-
-              {/* Hero Subtitle */}
-              <p className="font-body-lg text-base sm:text-lg text-zinc-300 max-w-3xl leading-relaxed">
-                Raw Compute. Zero-Drift Latency From 0.4ms. Deep, unfiltered autonomous feature generation, automated tabular architectures, and hyper-scalable distributed cluster training powered by a unified data science ecosystem.
-              </p>
-
-              {/* CTA Action Hub */}
-              <div className="flex flex-wrap items-center justify-center gap-4 mt-8">
-                <Link
-                  to={currentUser ? "/" : "/login"}
-                  className="btn-genesis-primary px-7 py-3 rounded-xl text-sm font-bold flex items-center gap-2 shadow-lg"
-                >
-                  <span>Launch Engine</span>
-                  <Zap className="w-4 h-4 text-white" />
-                </Link>
-
-                <a
-                  href="#console-preview"
-                  className="btn-genesis-secondary px-6 py-3 rounded-xl text-sm font-bold flex items-center gap-2"
-                >
-                  <Terminal className="w-4 h-4 text-primary" />
-                  <span>Explore Console</span>
-                </a>
-              </div>
-            </div>
-
-            {/* Interactive Vector Canvas & Floating Telemetry Badges */}
-            <div className="relative w-full max-w-6xl mx-auto rounded-2xl bg-brand-dark-surface border border-brand-dark-border shadow-2xl p-6 lg:p-8 overflow-hidden">
-              {/* Floating Telemetry Metrics Grid */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 mb-6 relative z-10 font-mono">
-                <div className="bg-brand-dark-card/80 p-3.5 rounded-xl border border-brand-dark-border/40 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-primary/15 flex items-center justify-center text-primary shrink-0">
-                    <Activity className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] uppercase text-zinc-400 font-semibold">Sub-ms Latency</div>
-                    <div className="font-display text-base font-bold text-white tracking-tight">0.38ms</div>
-                  </div>
-                </div>
-
-                <div className="bg-brand-dark-card/80 p-3.5 rounded-xl border border-brand-dark-border/40 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-secondary/15 flex items-center justify-center text-secondary shrink-0">
-                    <Shield className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] uppercase text-zinc-400 font-semibold">Auto Drift Shield</div>
-                    <div className="font-display text-base font-bold text-white tracking-tight">Zero Divergence</div>
-                  </div>
-                </div>
-
-                <div className="bg-brand-dark-card/80 p-3.5 rounded-xl border border-brand-dark-border/40 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-primary/15 flex items-center justify-center text-primary shrink-0">
-                    <BarChart2 className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] uppercase text-zinc-400 font-semibold">Daily Inferences</div>
-                    <div className="font-display text-base font-bold text-white tracking-tight">
-                      48.2M <span className="text-xs text-secondary-container font-normal">+18.4%</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="bg-brand-dark-card/80 p-3.5 rounded-xl border border-brand-dark-border/40 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-primary/15 flex items-center justify-center text-primary shrink-0">
-                    <Cpu className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[10px] uppercase text-zinc-400 font-semibold">Active Clusters</div>
-                    <div className="font-display text-base font-bold text-white tracking-tight">
-                      1,420 <span className="text-xs text-zinc-400 font-normal">H100/A100</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Neural Topology Vector Canvas */}
-              <div className="relative w-full h-80 lg:h-[360px] bg-brand-dark-bg/60 rounded-xl flex items-center justify-center overflow-hidden border border-brand-dark-border/30">
-                <svg className="w-full h-full max-w-4xl relative z-10" viewBox="0 0 1000 360">
-                  <defs>
-                    <linearGradient id="stitchGrad" x1="0%" x2="100%" y1="0%" y2="100%">
-                      <stop offset="0%" stopColor="#0053a0" />
-                      <stop offset="50%" stopColor="#2c6cbc" />
-                      <stop offset="100%" stopColor="#5bb8fe" />
-                    </linearGradient>
-                  </defs>
-
-                  {/* Synapse Connectors */}
-                  <g opacity="0.35" stroke="#2c6cbc" strokeWidth="1.5">
-                    <line x1="120" y1="80" x2="340" y2="60" />
-                    <line x1="120" y1="80" x2="340" y2="130" />
-                    <line x1="120" y1="80" x2="340" y2="200" />
-                    <line x1="120" y1="180" x2="340" y2="60" />
-                    <line x1="120" y1="180" x2="340" y2="130" />
-                    <line x1="120" y1="180" x2="340" y2="200" />
-                    <line x1="120" y1="180" x2="340" y2="270" />
-                    <line x1="120" y1="280" x2="340" y2="130" />
-                    <line x1="120" y1="280" x2="340" y2="200" />
-                    <line x1="120" y1="280" x2="340" y2="270" />
-
-                    <line x1="340" y1="60" x2="580" y2="90" stroke="#00749d" strokeWidth="2" opacity="0.6" />
-                    <line x1="340" y1="130" x2="580" y2="90" />
-                    <line x1="340" y1="130" x2="580" y2="175" stroke="#5bb8fe" strokeWidth="2" />
-                    <line x1="340" y1="200" x2="580" y2="175" stroke="#2c6cbc" strokeWidth="2.2" />
-                    <line x1="340" y1="200" x2="580" y2="260" />
-                    <line x1="340" y1="270" x2="580" y2="260" />
-
-                    <line x1="580" y1="90" x2="760" y2="110" />
-                    <line x1="580" y1="90" x2="760" y2="220" />
-                    <line x1="580" y1="175" x2="760" y2="110" stroke="#0053a0" strokeWidth="2" />
-                    <line x1="580" y1="175" x2="760" y2="220" stroke="#5bb8fe" strokeWidth="2" />
-                    <line x1="580" y1="260" x2="760" y2="220" />
-
-                    <line x1="760" y1="110" x2="900" y2="165" stroke="#0053a0" strokeWidth="2.5" />
-                    <line x1="760" y1="220" x2="900" y2="165" stroke="#0053a0" strokeWidth="2.5" />
-                  </g>
-
-                  {/* Signal Pulses */}
-                  <circle cx="230" cy="70" r="4" fill="#5bb8fe">
-                    <animate attributeName="cx" dur="2.4s" repeatCount="indefinite" values="120;340" />
-                    <animate attributeName="cy" dur="2.4s" repeatCount="indefinite" values="80;60" />
-                    <animate attributeName="opacity" dur="2.4s" repeatCount="indefinite" values="0;1;0" />
-                  </circle>
-                  <circle cx="460" cy="152" r="4" fill="#0053a0">
-                    <animate attributeName="cx" dur="1.8s" repeatCount="indefinite" values="340;580" />
-                    <animate attributeName="cy" dur="1.8s" repeatCount="indefinite" values="130;175" />
-                    <animate attributeName="opacity" dur="1.8s" repeatCount="indefinite" values="0;1;0" />
-                  </circle>
-                  <circle cx="670" cy="142" r="4" fill="#5bb8fe">
-                    <animate attributeName="cx" dur="2s" repeatCount="indefinite" values="580;760" />
-                    <animate attributeName="cy" dur="2s" repeatCount="indefinite" values="175;110" />
-                    <animate attributeName="opacity" dur="2s" repeatCount="indefinite" values="0;1;0" />
-                  </circle>
-
-                  {/* Nodes */}
-                  <g id="input-layer">
-                    <circle cx="120" cy="80" r="16" fill="#131d38" stroke="#2c6cbc" strokeWidth="3" />
-                    <circle cx="120" cy="80" r="5" fill="#5bb8fe" />
-                    <circle cx="120" cy="180" r="18" fill="#131d38" stroke="#0053a0" strokeWidth="3" />
-                    <circle cx="120" cy="180" r="6" fill="#2c6cbc" />
-                    <circle cx="120" cy="280" r="16" fill="#131d38" stroke="#2c6cbc" strokeWidth="3" />
-                    <circle cx="120" cy="280" r="5" fill="#5bb8fe" />
-                    <text x="120" y="320" textAnchor="middle" className="font-mono text-[11px] fill-zinc-400">INPUT_TABULAR</text>
-                  </g>
-
-                  <g id="hidden-layer-1">
-                    <circle cx="340" cy="60" r="13" fill="#131d38" stroke="#5bb8fe" strokeWidth="2.5" />
-                    <circle cx="340" cy="130" r="16" fill="#131d38" stroke="#2c6cbc" strokeWidth="3" />
-                    <circle cx="340" cy="200" r="16" fill="#131d38" stroke="#2c6cbc" strokeWidth="3" />
-                    <circle cx="340" cy="270" r="13" fill="#131d38" stroke="#5bb8fe" strokeWidth="2.5" />
-                    <text x="340" y="320" textAnchor="middle" className="font-mono text-[11px] fill-zinc-400">AUTOGEN_DIM(1489)</text>
-                  </g>
-
-                  <g id="hidden-layer-2">
-                    <circle cx="580" cy="90" r="15" fill="#131d38" stroke="#2c6cbc" strokeWidth="3" />
-                    <circle cx="580" cy="175" r="22" fill="#131d38" stroke="#0053a0" strokeWidth="4" />
-                    <circle cx="580" cy="175" r="9" fill="url(#stitchGrad)" />
-                    <circle cx="580" cy="260" r="15" fill="#131d38" stroke="#2c6cbc" strokeWidth="3" />
-                    <text x="580" y="320" textAnchor="middle" className="font-mono text-[11px] fill-zinc-400">ZERO_DRIFT_REG</text>
-                  </g>
-
-                  <g id="decoder-layer">
-                    <circle cx="760" cy="110" r="17" fill="#131d38" stroke="#0053a0" strokeWidth="3.5" />
-                    <circle cx="760" cy="220" r="17" fill="#131d38" stroke="#5bb8fe" strokeWidth="3.5" />
-                    <text x="760" y="320" textAnchor="middle" className="font-mono text-[11px] fill-zinc-400">SHAP_DECODE</text>
-                  </g>
-
-                  <g id="output-layer">
-                    <circle cx="900" cy="165" r="24" fill="#131d38" stroke="#0053a0" strokeWidth="4" />
-                    <circle cx="900" cy="165" r="11" fill="#0053a0" />
-                    <text x="900" y="170" textAnchor="middle" className="font-mono text-[12px] font-bold fill-white">•</text>
-                    <text x="900" y="320" textAnchor="middle" className="font-mono text-[11px] font-bold fill-[#5bb8fe]">p(TARGET)</text>
-                  </g>
-                </svg>
-
-                {/* Badge Readout */}
-                <div className="absolute bottom-3 right-4 bg-brand-dark-surface/90 backdrop-blur-md px-3 py-1.5 rounded-lg shadow-sm border border-brand-dark-border flex items-center gap-2">
-                  <span className="w-1.5 h-1.5 rounded-full bg-secondary-container"></span>
-                  <span className="font-mono text-xs text-zinc-300">Topology: Auto-Pruning Multi-Head MLP • Synapses 18.4M</span>
-                </div>
-              </div>
-            </div>
-          </section>
+              <h3 className="mt-auto font-display text-[28px] leading-[1.05] font-medium tracking-[-0.02em]">{feature.title}</h3>
+              <p className="mt-4 text-[15px] leading-relaxed text-[var(--ink-secondary)]">{feature.body}</p>
+            </article>
+          ))}
         </div>
+        <div className="rail-progress mt-8"><span style={{ width: `${20 + state.progress * 80}%` }} /></div>
+      </div>
+    </section>
+  );
+}
 
-        {/* Section 2: Precision Model Pipeline Console */}
-        <section className="max-w-7xl mx-auto px-6 lg:px-12 py-16 w-full" id="console-preview">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
-            <div>
-              <div className="text-xs font-mono font-semibold uppercase tracking-wider text-primary mb-1">
-                Interactive Telemetry Terminal
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-display font-bold text-white tracking-tight">
-                Precision Model Pipeline Console
-              </h2>
-            </div>
-            <div className="flex items-center gap-2 font-mono text-xs text-zinc-400">
-              <span className="w-2.5 h-2.5 rounded-full bg-secondary-container animate-pulse"></span>
-              <span>Auto-Tuning Cluster Live: Worker-Node 07 to 12</span>
-            </div>
+function Compare() {
+  const ref = useReveal();
+  const [mode, setMode] = useState('agent');
+  return (
+    <section ref={ref} id="compare" className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10">
+      <div className="grid lg:grid-cols-2">
+        <div className="bp-cell p-6 sm:p-10">
+          <h2 className="display-md reveal">Data science<br />used to be<br /><span className="serif-accent">manual</span></h2>
+        </div>
+        <div className="bp-cell p-6 sm:p-10">
+          <div className="inline-flex p-1 rounded-full border border-[var(--border-hover)]" role="tablist" aria-label="Compare">
+            {[['agent', 'With the agent'], ['manual', 'By hand']].map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={mode === key} onClick={() => setMode(key)}
+                className={`px-4 h-9 rounded-full font-mono text-[12px] transition-colors ${mode === key ? 'bg-[var(--ink)] text-[var(--bg)]' : 'text-[var(--ink-secondary)]'}`}>
+                {label}
+              </button>
+            ))}
           </div>
+          <ul className="mt-8" key={mode}>
+            {COMPARISON[mode].map((item, index) => (
+              <li key={item} className="flex items-center gap-4 py-4 border-b border-[var(--grid-line)] line-in" style={{ '--from': '20px', animationDelay: `${index * 70}ms` }}>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${mode === 'agent' ? 'bg-[var(--accent)]' : 'bg-[var(--muted)]'}`} />
+                <span className="text-lg text-[var(--ink)]">{item}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
 
-          <div className="w-full bg-brand-dark-surface rounded-2xl border border-brand-dark-border shadow-2xl overflow-hidden">
-            {/* Top Bar */}
-            <div className="bg-brand-dark-card/90 px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 border-b border-brand-dark-border/40">
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-3 h-3 rounded-full bg-red-500/80"></span>
-                  <span className="w-3 h-3 rounded-full bg-amber-500/80"></span>
-                  <span className="w-3 h-3 rounded-full bg-emerald-500/80"></span>
-                </div>
-                <div className="h-4 w-px bg-white/10 mx-1"></div>
-                <div className="flex items-center gap-2 font-mono text-xs font-semibold text-white">
-                  <Terminal className="w-4 h-4 text-primary" />
-                  <span>pipeline-run: production-xgboost-v3.2</span>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-primary/15 text-primary font-bold">
-                  GPU-PARALLEL
-                </span>
-              </div>
+function Closing() {
+  return (
+    <section className="relative py-32 text-center px-4 overflow-hidden">
+      <div className="orb orb--a w-[36vw] h-[36vw] left-[10%] top-0" />
+      <div className="orb orb--b w-[30vw] h-[30vw] right-[12%] bottom-0" style={{ animationDelay: '-5s' }} />
+      <h2 className="relative serif-display text-[clamp(2.8rem,6vw,6rem)] max-w-[16ch] mx-auto">Bring a CSV and a goal. <span className="serif-accent">Leave with a model.</span></h2>
+      <div className="relative mt-10 flex justify-center">
+        <Link to="/login" className="btn-solid">Get started <ArrowRight className="w-4 h-4" /></Link>
+      </div>
+    </section>
+  );
+}
 
-              <div className="flex items-center gap-4 text-zinc-400 font-mono text-xs">
-                <span>RUN_ID: <strong className="text-white">#ads-9982-f4</strong></span>
-                <span>UPTIME: <strong className="text-white">00:42:19.41</strong></span>
-              </div>
+function Footer() {
+  return (
+    <footer className="section-accent">
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-10">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            ['Platform', [['Pipeline', '#pipeline'], ['Capabilities', '#capabilities'], ['Why an agent', '#compare']]],
+            ['Pipeline', [['Upload & quarantine', '#pipeline'], ['Preparation', '#pipeline'], ['Training', '#pipeline']]],
+            ['Models', [['Classification', '#capabilities'], ['Regression', '#capabilities'], ['Registry', '#pipeline']]],
+            ['Security', [['Isolated sandbox', '#capabilities'], ['Private quarantine', '#pipeline'], ['Audit timeline', '#capabilities']]],
+          ].map(([title, links]) => (
+            <div key={title} className="bp-cell border-t-0 p-6 sm:p-8">
+              <h3 className="font-serif italic text-2xl">{title}</h3>
+              <ul className="mt-4 space-y-1.5 font-mono text-[12px]">
+                {links.map(([label, href]) => <li key={label}><SectionLink to={href.slice(1)} className="hover:underline underline-offset-4">{label}</SectionLink></li>)}
+              </ul>
             </div>
+          ))}
+        </div>
+        <div className="bp-cell border-t-0 px-6 sm:px-8 py-10 overflow-hidden">
+          <p className="font-display font-semibold tracking-[-0.06em] leading-[0.8] text-[clamp(6rem,24vw,22rem)]" aria-hidden="true">ADS</p>
+        </div>
+        <div className="bp-cell border-t-0 px-6 sm:px-8 py-5 flex flex-wrap justify-between gap-3 font-mono text-[12px]">
+          <span>© {new Date().getFullYear()} ADS — Automated Data Science</span>
+          <span>Autonomous tabular machine learning</span>
+        </div>
+      </div>
+    </footer>
+  );
+}
 
-            {/* Core Telemetry Strip */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 p-6 bg-brand-dark-bg/40 font-mono">
-              <div className="bg-brand-dark-card/60 p-4 rounded-xl border border-brand-dark-border/40">
-                <div className="text-[10px] uppercase text-zinc-400 font-semibold tracking-wider">Validation ROC-AUC</div>
-                <div className="font-display text-2xl font-bold text-primary mt-1">0.9842</div>
-                <div className="text-[11px] text-zinc-400 mt-1">Target ≥ 0.9750 [Achieved]</div>
-              </div>
-
-              <div className="bg-brand-dark-card/60 p-4 rounded-xl border border-brand-dark-border/40">
-                <div className="text-[10px] uppercase text-zinc-400 font-semibold tracking-wider">Processed Samples</div>
-                <div className="font-display text-2xl font-bold text-white mt-1">42.6M</div>
-                <div className="text-[11px] text-zinc-400 mt-1">Stream rate: 1.2M rows/sec</div>
-              </div>
-
-              <div className="bg-brand-dark-card/60 p-4 rounded-xl border border-brand-dark-border/40">
-                <div className="text-[10px] uppercase text-zinc-400 font-semibold tracking-wider">Synthesized Features</div>
-                <div className="font-display text-2xl font-bold text-white mt-1">1,489 cols</div>
-                <div className="text-[11px] text-secondary mt-1">Zero Multicollinearity Filtered</div>
-              </div>
-
-              <div className="bg-brand-dark-card/60 p-4 rounded-xl border border-brand-dark-border/40">
-                <div className="text-[10px] uppercase text-zinc-400 font-semibold tracking-wider">Validation Loss</div>
-                <div className="font-display text-2xl font-bold text-secondary-container mt-1">0.00341</div>
-                <div className="text-[11px] text-zinc-400 mt-1">Normalized log-loss</div>
-              </div>
-            </div>
-
-            {/* Split Workspace */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 border-t border-brand-dark-border/40">
-              {/* Curve chart */}
-              <div className="lg:col-span-7 p-6 bg-brand-dark-surface">
-                <div className="flex items-center justify-between mb-4 text-xs font-mono">
-                  <span className="font-semibold text-white">Gradient Descent Convergence</span>
-                  <div className="flex items-center gap-4 text-zinc-400">
-                    <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-primary"></span> Train</span>
-                    <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-secondary-container"></span> Valid</span>
-                  </div>
-                </div>
-
-                <div className="w-full h-56 bg-brand-dark-bg/60 rounded-xl p-3 flex items-center justify-center border border-brand-dark-border/30">
-                  <svg className="w-full h-full" viewBox="0 0 540 200">
-                    <path d="M 40 30 Q 120 140, 200 155 T 360 165 T 520 168" fill="none" stroke="#0053a0" strokeWidth="3" />
-                    <path d="M 40 45 Q 130 135, 220 152 T 380 162 T 520 167" fill="none" stroke="#5bb8fe" strokeDasharray="3 3" strokeWidth="2" />
-                    <circle cx="500" cy="167" r="4" fill="#0053a0" />
-                    <text x="495" y="152" textAnchor="end" className="font-mono text-[10px] fill-primary font-bold">Epoch 412 (Optimal)</text>
-                  </svg>
-                </div>
-              </div>
-
-              {/* Live daemon event stream */}
-              <div className="lg:col-span-5 p-6 bg-brand-dark-bg/80 border-t lg:border-t-0 lg:border-l border-brand-dark-border/40 font-mono text-xs">
-                <div className="flex items-center justify-between mb-3 text-zinc-400 uppercase text-[10px] font-bold">
-                  <span>Live Daemon Event Stream</span>
-                  <span className="text-secondary">stdout • tail -f</span>
-                </div>
-                <div className="space-y-2 text-zinc-300">
-                  <div className="p-2 rounded bg-brand-dark-surface/60 border border-brand-dark-border/30">
-                    <span className="text-zinc-500">[14:02:18.01]</span> <span className="text-primary font-bold">INFO</span> FeatureEng: Ingested 128 parquet shards from lakehouse.
-                  </div>
-                  <div className="p-2 rounded bg-brand-dark-surface/60 border border-brand-dark-border/30">
-                    <span className="text-zinc-500">[14:02:18.44]</span> <span className="text-primary font-bold">INFO</span> AutoSynthesizer: Built 1,489 non-linear interaction tokens.
-                  </div>
-                  <div className="p-2 rounded bg-brand-dark-surface/60 border border-brand-dark-border/30">
-                    <span className="text-zinc-500">[14:02:19.12]</span> <span className="text-secondary font-bold">STATUS</span> GPU Allocator: 8x H100 initialized; TensorFloat-32 enabled.
-                  </div>
-                  <div className="p-2 rounded bg-brand-dark-surface/60 border border-brand-dark-border/30">
-                    <span className="text-zinc-500">[14:02:19.89]</span> <span className="text-secondary font-bold">OPTIM</span> HyperBand: Parameter fold converged with ROC-AUC 0.9842.
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 3: Benchmark Numbers */}
-        <section className="w-full bg-brand-dark-surface/50 border-y border-brand-dark-border/30 py-20" id="benchmarks">
-          <div className="max-w-7xl mx-auto px-6 lg:px-12 text-center">
-            <span className="text-xs font-mono uppercase tracking-widest text-primary font-semibold">
-              Unmatched Benchmark Metrics
-            </span>
-            <h2 className="text-3xl sm:text-5xl font-display font-extrabold text-white tracking-tight mt-2 mb-4">
-              Our Numbers Speak for Themselves
-            </h2>
-            <p className="text-zinc-400 max-w-2xl mx-auto text-sm sm:text-base mb-14">
-              Empirically validated high-throughput orchestration engineered for multi-petabyte machine learning enterprises.
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 text-left">
-              <div className="bg-brand-dark-surface p-8 rounded-2xl border border-brand-dark-border shadow-lg">
-                <div className="font-display text-4xl font-extrabold text-white mb-2">500K+</div>
-                <h3 className="font-display font-bold text-base text-zinc-200 mb-2">Automated Pipelines</h3>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  Synthesized, validated, and continuously pruned end-to-end without engineer intervention.
-                </p>
-              </div>
-
-              <div className="bg-brand-dark-surface p-8 rounded-2xl border border-brand-dark-border shadow-lg">
-                <div className="font-display text-4xl font-extrabold text-white mb-2">$1.2B+</div>
-                <h3 className="font-display font-bold text-base text-zinc-200 mb-2">Model-Driven Value</h3>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  Generated through fraud reduction, real-time algorithmic bidding, and supply optimization.
-                </p>
-              </div>
-
-              <div className="bg-brand-dark-surface p-8 rounded-2xl border border-brand-dark-border shadow-lg">
-                <div className="font-display text-4xl font-extrabold text-white mb-2">40+</div>
-                <h3 className="font-display font-bold text-base text-zinc-200 mb-2">Pre-built ML Engines</h3>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  Calibrated for deep tabular, time-series forecasting, neural ranking, and graph learning.
-                </p>
-              </div>
-
-              <div className="bg-brand-dark-surface p-8 rounded-2xl border border-brand-dark-border shadow-lg">
-                <div className="font-display text-4xl font-extrabold text-white mb-2">10x</div>
-                <h3 className="font-display font-bold text-base text-zinc-200 mb-2">Deployment Acceleration</h3>
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  From raw data ingress to sub-millisecond production inference microservice in minutes.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 4: Core Architecture Protocol */}
-        <section className="max-w-7xl mx-auto px-6 lg:px-12 py-24 w-full" id="architecture">
-          <div className="text-center max-w-3xl mx-auto mb-14">
-            <span className="text-xs font-mono uppercase tracking-widest text-primary font-semibold">
-              Algorithmic Foundation
-            </span>
-            <h2 className="text-3xl sm:text-5xl font-display font-extrabold text-white tracking-tight mt-2 mb-4">
-              Core Architecture Protocol
-            </h2>
-            <p className="text-zinc-400 text-sm sm:text-base leading-relaxed">
-              Clinical compute separation combining high-throughput tabular orchestration with deterministic model governance.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div className="bg-brand-dark-surface p-8 rounded-2xl border border-brand-dark-border shadow-xl">
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
-                  <Database className="w-5 h-5" />
-                </div>
-                <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-primary/10 text-primary font-bold">
-                  DRIFT-SHIELD
-                </span>
-              </div>
-              <h3 className="font-display font-bold text-lg text-white mb-2">
-                Automated Dataset Intelligence &amp; Drift Detection
-              </h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Continuous Kolmogorov-Smirnov and Population Stability Index (PSI) testing at wire-speed. Detect distribution shift across billions of incoming feature rows before performance degradation impacts downstream actuation.
-              </p>
-            </div>
-
-            <div className="bg-brand-dark-surface p-8 rounded-2xl border border-brand-dark-border shadow-xl">
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-xl bg-secondary/15 text-secondary flex items-center justify-center">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-secondary/10 text-secondary font-bold">
-                  EXPLAIN-CORE
-                </span>
-              </div>
-              <h3 className="font-display font-bold text-lg text-white mb-2">
-                SHAP &amp; LIME Native Explainability Engine
-              </h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                TreeSHAP optimizations executed via custom GPU kernel routines. Uncover exact feature attributions for any complex decision tree or deep tabular layer in sub-milliseconds without model approximation penalties.
-              </p>
-            </div>
-
-            <div className="bg-brand-dark-surface p-8 rounded-2xl border border-brand-dark-border shadow-xl">
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center">
-                  <Cpu className="w-5 h-5" />
-                </div>
-                <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-primary/10 text-primary font-bold">
-                  HYPERBAND-OPT
-                </span>
-              </div>
-              <h3 className="font-display font-bold text-lg text-white mb-2">
-                Distributed Hyperparameter Optimization
-              </h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Asynchronous Successive Halving (ASHA) and Optuna tournament algorithms dynamically allocate compute to promising model configurations while aggressively pruning sub-optimal candidate trials.
-              </p>
-            </div>
-
-            <div className="bg-brand-dark-surface p-8 rounded-2xl border border-brand-dark-border shadow-xl">
-              <div className="flex items-center justify-between mb-4">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
-                  <Lock className="w-5 h-5" />
-                </div>
-                <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 font-bold">
-                  ZERO-TRUST
-                </span>
-              </div>
-              <h3 className="font-display font-bold text-lg text-white mb-2">
-                Zero-Trust Isolated Container Runtime
-              </h3>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Hardened sandbox execution isolates user-submitted Python transformations with strict memory and CPU quotas, read-only root filesystems, and automated ClamAV quarantine pipelines.
-              </p>
-            </div>
-          </div>
-        </section>
+export default function LandingPage() {
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] overflow-x-clip">
+      <a href="#/landing" onClick={goTo('main')} className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:p-3 focus:bg-[var(--accent)] focus:text-[var(--accent-ink)] focus:rounded-md">Skip to content</a>
+      <Header />
+      <main id="main">
+        <Hero />
+        <Statement />
+        <ScaleCard />
+        <Capabilities />
+        <Pipeline />
+        <Features />
+        <Compare />
+        <Closing />
       </main>
-
-      {/* Footer */}
-      <footer className="w-full bg-brand-dark-card border-t border-brand-dark-border/40 py-12">
-        <div className="max-w-7xl mx-auto px-6 lg:px-12 flex flex-col sm:flex-row items-center justify-between gap-6 text-xs text-zinc-400 font-mono">
-          <div className="flex items-center gap-3">
-            <div className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center font-bold text-xs">
-              ADS
-            </div>
-            <span>ADS Platform // Autonomous AI Operating System v4.19</span>
-          </div>
-          <div className="flex items-center gap-6">
-            <Link to="/login" className="hover:text-white transition-colors">Console Login</Link>
-            <a href="#platform" className="hover:text-white transition-colors">Back to Top ↑</a>
-          </div>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 }

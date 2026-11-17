@@ -27,7 +27,8 @@ class DatasetService:
         Dynamically analyzes CSV dataset structure and quality metrics.
         """
         try:
-            df = pd.read_csv(io.BytesIO(file_bytes)).replace([np.inf, -np.inf], np.nan)
+            from services.preprocessing import coerce_numeric_text
+            df = coerce_numeric_text(pd.read_csv(io.BytesIO(file_bytes)).replace([np.inf, -np.inf], np.nan))
             if df.empty: raise ValueError('Dataset must contain at least one data row')
             if target_variable not in df.columns: raise ValueError(f"Target column '{target_variable}' is not present in the CSV")
             if df[target_variable].dropna().nunique() < 2: raise ValueError('Target must contain at least two distinct non-missing values')
@@ -73,7 +74,7 @@ class DatasetService:
                 
                 # Compute raw counts for distribution chart
                 val_counts = df[target_variable].value_counts()
-                colors = ["#7c3aed", "#3f3f46", "#818cf8", "#a78bfa"]
+                colors = ["var(--chart-primary)", "var(--chart-secondary)", "var(--chart-tertiary)", "var(--chart-quaternary)"]
                 for i, (val, count) in enumerate(val_counts.head(30).items()):
                     class_distribution.append({
                         "name": str(val),

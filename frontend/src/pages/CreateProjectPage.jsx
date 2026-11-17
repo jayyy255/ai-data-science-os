@@ -1,227 +1,200 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useProjectStore } from '../store/useProjectStore';
-import { ArrowLeft, Upload, FileCode, CheckCircle2, RefreshCw, AlertCircle, Sparkles, ShieldCheck } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Check, FileSpreadsheet, LoaderCircle, Upload, X } from 'lucide-react';
+
+const STAGES = ['Uploading to private quarantine', 'Validating in the isolated sandbox', 'Profiling the dataset', 'Handing the project to the agent'];
+const GOAL_EXAMPLES = [
+  'Predict which customers will churn next month so we can contact them first.',
+  'Estimate the sale price of a house from its size, location and age.',
+  'Flag loan applications that are likely to default.',
+];
+
+/** Reads the header row of a CSV locally so the target can be chosen from the real columns. */
+async function readColumns(file) {
+  const head = await file.slice(0, 64 * 1024).text();
+  const line = head.split(/\r?\n/)[0] || '';
+  const columns = [];
+  let current = '', quoted = false;
+  for (const char of line) {
+    if (char === '"') quoted = !quoted;
+    else if (char === ',' && !quoted) { columns.push(current.trim()); current = ''; }
+    else current += char;
+  }
+  columns.push(current.trim());
+  return columns.filter(Boolean).slice(0, 500);
+}
 
 export default function CreateProjectPage() {
   const navigate = useNavigate();
   const createProject = useProjectStore((state) => state.createProject);
 
-  const [projectName, setProjectName] = useState('');
-  const [targetVariable, setTargetVariable] = useState('');
-  const [description, setDescription] = useState('');
-  const [problemType, setProblemType] = useState('auto');
+  const [name, setName] = useState('');
   const [file, setFile] = useState(null);
-  const [uploading, setUploading] = useState(false);
-  const [completed, setCompleted] = useState(false);
+  const [columns, setColumns] = useState([]);
+  const [target, setTarget] = useState('');
+  const [goal, setGoal] = useState('');
+  const [problemType, setProblemType] = useState('auto');
+  const [stage, setStage] = useState(-1);
+  const [error, setError] = useState('');
+  const [dragging, setDragging] = useState(false);
+  const busy = stage >= 0;
 
-  const handleFileChange = (e) => {
-    const selectedFile = e.target.files[0];
-    if (selectedFile) {
-      setFile(selectedFile);
-      setCompleted(true);
+  const choose = async (selected) => {
+    setError('');
+    if (!selected) return;
+    if (!selected.name.toLowerCase().endsWith('.csv')) { setError('Choose a CSV file.'); return; }
+    if (selected.size === 0 || selected.size > 50 * 1024 * 1024) { setError('The file must be between 1 byte and 50 MB.'); return; }
+    setFile(selected);
+    const found = await readColumns(selected).catch(() => []);
+    setColumns(found);
+    if (!name) setName(selected.name.replace(/\.csv$/i, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase()));
+    setTarget(current => (found.includes(current) ? current : found[found.length - 1] || ''));
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!file || !target || busy) return;
+    setError('');
+    setStage(0);
+    // The upload request covers quarantine, validation and profiling; advance the visible stage while it runs.
+    const timers = [1, 2].map((next, index) => setTimeout(() => setStage(current => (current >= 0 && current < next ? next : current)), 1800 * (index + 1)));
+    try {
+      await createProject(name, target, goal, file, problemType);
+      setStage(3);
+      setTimeout(() => navigate('/assistant'), 600);
+    } catch (err) {
+      setError(err.response?.data?.detail || err.message);
+      setStage(-1);
+    } finally {
+      timers.forEach(clearTimeout);
     }
   };
 
-  const [error, setError] = useState('');
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!file) return;
-    setUploading(true); setError('');
-    try {
-      await createProject(projectName, targetVariable, description, file, problemType);
-      navigate('/overview');
-    } catch (err) { setError(err.response?.data?.detail || err.message); }
-    finally { setUploading(false); }
-  };
-
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex items-center gap-3.5">
-        <Link 
-          to="/"
-          className="p-2.5 btn-genesis-secondary rounded-full cursor-pointer"
-          title="Back to Dashboard"
-        >
-          <ArrowLeft className="w-4 h-4 text-brand-primary" />
-        </Link>
+    <div className="max-w-5xl mx-auto">
+      <Link to="/" className="inline-flex items-center gap-2 font-mono text-[12px] text-[var(--muted)] hover:text-[var(--ink)]">
+        <ArrowLeft className="w-3.5 h-3.5" />Projects
+      </Link>
+      <div className="mt-4 grid gap-8 lg:grid-cols-[1fr_300px]">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-primary/10 border border-brand-primary/25 text-[11px] font-semibold text-brand-primary mb-1">
-            <span className="genesis-beacon"></span>
-            <span>Workspace Provisioning</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-display font-extrabold text-white tracking-tight">
-            Initialize New AI Project
-          </h1>
-          <p className="text-xs sm:text-sm text-zinc-400">
-            Upload your dataset for private quarantine, automated ClamAV scanning, and isolated profiling.
+          <span className="eyebrow">New project</span>
+          <h1 className="display-md mt-2">Give the agent<br />a dataset and a goal</h1>
+          <p className="mt-4 max-w-xl text-[var(--ink-secondary)]">
+            After the upload passes quarantine and validation, the agent prepares the features, trains models for your task, keeps the best combination and registers it for download.
           </p>
         </div>
+        <ol className="self-end border-t border-[var(--grid-line)]">
+          {STAGES.map((label, index) => {
+            const state = stage > index ? 'done' : stage === index ? 'active' : 'idle';
+            return (
+              <li key={label} className="flex items-center gap-3 py-2.5 border-b border-[var(--grid-line)] font-mono text-[12px]">
+                <span className={`w-5 h-5 rounded-full flex items-center justify-center border ${state === 'done' ? 'bg-[var(--accent)] border-transparent text-[var(--accent-ink)]' : state === 'active' ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--border-hover)] text-[var(--muted)]'}`}>
+                  {state === 'done' ? <Check className="w-3 h-3" /> : state === 'active' ? <LoaderCircle className="w-3 h-3 animate-spin" /> : index + 1}
+                </span>
+                <span className={state === 'idle' ? 'text-[var(--muted)]' : 'text-[var(--ink)]'}>{label}</span>
+              </li>
+            );
+          })}
+        </ol>
       </div>
 
-      {/* Main Form Card */}
-      <form onSubmit={handleSubmit} className="bg-brand-dark-surface border border-brand-dark-border rounded-3xl p-6 sm:p-8 space-y-6 shadow-[0_20px_60px_rgba(0,0,0,0.6)]">
+      <form onSubmit={submit} className="mt-10 border border-[var(--grid-line)] rounded-2xl bg-[var(--surface)] divide-y divide-[var(--grid-line)]">
         {error && (
-          <div role="alert" className="p-3.5 rounded-2xl border border-red-500/30 bg-red-950/20 text-red-300 text-sm flex items-center gap-2.5">
-            <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
-            <span>{error}</span>
+          <div role="alert" className="px-6 py-4 flex items-start gap-2.5 text-sm text-[var(--danger)]">
+            <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /><span>{error}</span>
           </div>
         )}
 
-        {/* Project Details */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label htmlFor="project-name" className="text-xs font-semibold text-zinc-300">Project Name</label>
-            <input
-              type="text"
-              id="project-name"
-              value={projectName}
-              onChange={(e) => setProjectName(e.target.value)}
-              className="w-full bg-brand-dark-surface border border-white/10 focus:border-brand-primary focus:ring-2 focus:ring-[#8b5cf6]/20 outline-none py-2.5 px-4 rounded-xl text-sm font-medium transition-all"
-              placeholder="e.g. Customer Churn Prediction"
-              required
-            />
+        <section className="grid md:grid-cols-[220px_1fr] gap-4 p-6">
+          <div>
+            <h2 className="font-display text-lg font-medium">Dataset</h2>
+            <p className="text-xs text-[var(--muted)] mt-1">CSV, up to 50 MB. It stays in private storage.</p>
           </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="target-variable" className="text-xs font-semibold text-zinc-300">Target Variable Column</label>
-            <input
-              type="text"
-              id="target-variable"
-              value={targetVariable}
-              onChange={(e) => setTargetVariable(e.target.value)}
-              className="w-full bg-brand-dark-surface border border-white/10 focus:border-brand-primary focus:ring-2 focus:ring-[#8b5cf6]/20 outline-none py-2.5 px-4 rounded-xl text-sm font-mono font-medium transition-all"
-              placeholder="e.g. churned"
-              required
-            />
-          </div>
-        </div>
-
-        {/* Problem Type Selector */}
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-zinc-300">Problem Type</label>
-          <select 
-            aria-label="Problem type" 
-            value={problemType} 
-            onChange={event => setProblemType(event.target.value)} 
-            className="w-full bg-brand-dark-surface border border-white/10 focus:border-brand-primary focus:ring-2 focus:ring-[#8b5cf6]/20 rounded-xl p-3 text-sm text-zinc-200 outline-none"
-          >
-            <option value="auto">Automated Detection (Infer from target column distribution)</option>
-            <option value="classification">Classification (Predict discrete category / classes)</option>
-            <option value="regression">Regression (Predict continuous numeric quantity)</option>
-          </select>
-        </div>
-
-        {/* Business Goal Description */}
-        <div className="space-y-1.5">
-          <label htmlFor="project-description" className="text-xs font-semibold text-zinc-300">Business Objective / Description</label>
-          <textarea
-            value={description}
-            id="project-description"
-            onChange={(e) => setDescription(e.target.value)}
-            rows={3}
-            className="w-full bg-brand-dark-surface border border-white/10 focus:border-brand-primary focus:ring-2 focus:ring-[#8b5cf6]/20 outline-none py-2.5 px-4 rounded-xl text-sm font-medium transition-all leading-relaxed"
-            placeholder="Describe the target business goals and evaluation criteria..."
-          />
-        </div>
-
-        {/* File Drag & Drop Zone */}
-        <div className="space-y-2">
-          <label className="text-xs font-semibold text-zinc-300">Dataset Upload (CSV)</label>
-          <div className="border-2 border-dashed border-brand-primary/25 hover:border-brand-primary/60 rounded-2xl p-8 flex flex-col items-center justify-center text-center bg-brand-dark-surface/50 relative transition-all group">
-            <input
-              type="file"
-              id="dataset-upload"
-              accept=".csv"
-              onChange={handleFileChange}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-              disabled={uploading}
-            />
-            
-            {!file ? (
-              <div className="space-y-3">
-                <div className="p-3.5 rounded-2xl bg-brand-primary/10 border border-brand-primary/25 text-brand-primary inline-block shadow-[0_0_15px_rgba(139,92,246,0.2)] group-hover:scale-110 transition-transform">
-                  <Upload className="w-7 h-7" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-white">Drag & drop your CSV file here, or click to browse</p>
-                  <p className="text-xs text-zinc-400 mt-1">Direct signed upload • ClamAV stream scanned • Max 50 MB</p>
-                </div>
-              </div>
-            ) : (
-              <div className="w-full space-y-4">
-                <div className="flex items-center gap-3.5 bg-brand-dark-surface p-3.5 rounded-2xl border border-brand-primary/30 text-left">
-                  <div className="p-2.5 rounded-xl bg-brand-primary/10 text-brand-primary border border-brand-primary/25">
-                    <FileCode className="w-5 h-5" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-white truncate">{file.name}</p>
-                    <p className="text-xs text-brand-primary font-mono">{(file.size / (1024 * 1024)).toFixed(2)} MB</p>
-                  </div>
-                  
-                  {uploading && (
-                    <RefreshCw className="w-5 h-5 text-brand-primary animate-spin" />
-                  )}
-                  {completed && !uploading && (
-                    <CheckCircle2 className="w-5 h-5 text-brand-primary" />
-                  )}
-                </div>
-
-                {uploading && (
-                  <p role="status" className="text-xs text-brand-primary font-semibold flex items-center justify-center gap-2">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Uploading through quarantine and profiling in sandbox...</span>
-                  </p>
-                )}
-
-                {completed && !uploading && (
-                  <p className="text-xs text-brand-primary font-semibold flex items-center justify-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Dataset selected. Click 'Initialize Project' to proceed.</span>
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 justify-between pt-4 border-t border-brand-dark-border/40">
-          <div className="flex items-center gap-2 text-xs text-zinc-400 font-mono">
-            <ShieldCheck className="w-4 h-4 text-brand-primary" />
-            <span>Zero-trust isolated container execution.</span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Link
-              to="/"
-              className="btn-genesis-secondary px-5 py-2.5 text-xs font-bold cursor-pointer"
+          {!file ? (
+            <label
+              onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(event) => { event.preventDefault(); setDragging(false); choose(event.dataTransfer.files[0]); }}
+              className={`flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center cursor-pointer transition-colors ${dragging ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-hover)] hover:border-[var(--ink)]'}`}
             >
-              Cancel
-            </Link>
-            <button
-              type="submit"
-              id="project-submit"
-              disabled={!file || uploading}
-              className={`
-                btn-genesis-primary px-6 py-2.5 text-xs font-bold flex items-center gap-2 cursor-pointer
-                ${(!file || uploading) ? 'opacity-50 cursor-not-allowed shadow-none' : ''}
-              `}
-            >
-              {uploading ? (
-                <>
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin text-white" />
-                  <span>Processing...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-3.5 h-3.5 text-white" />
-                  <span>Initialize Project</span>
-                </>
+              <input type="file" accept=".csv" className="sr-only" id="dataset-upload" onChange={(event) => choose(event.target.files[0])} />
+              <Upload className="w-6 h-6 text-[var(--muted)]" />
+              <span className="text-sm text-[var(--ink)]">Drop a CSV here or <span className="underline underline-offset-4">browse</span></span>
+            </label>
+          ) : (
+            <div className="flex items-center gap-3 rounded-xl border border-[var(--border-hover)] px-4 py-3">
+              <FileSpreadsheet className="w-5 h-5 text-[var(--accent)] shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-[var(--ink)] truncate">{file.name}</p>
+                <p className="font-mono text-[11px] text-[var(--muted)]">{(file.size / (1024 * 1024)).toFixed(2)} MB · {columns.length} columns</p>
+              </div>
+              {!busy && (
+                <button type="button" className="agent-icon-btn" aria-label="Remove file" onClick={() => { setFile(null); setColumns([]); setTarget(''); }}>
+                  <X className="w-4 h-4" />
+                </button>
               )}
-            </button>
+            </div>
+          )}
+        </section>
+
+        <section className="grid md:grid-cols-[220px_1fr] gap-4 p-6">
+          <div>
+            <h2 className="font-display text-lg font-medium">Project</h2>
+            <p className="text-xs text-[var(--muted)] mt-1">A name, and the column to predict.</p>
           </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <label className="space-y-1.5">
+              <span className="text-xs font-medium text-[var(--ink-secondary)]">Project name</span>
+              <input id="project-name" value={name} onChange={(event) => setName(event.target.value)} required maxLength={120}
+                className="w-full px-3.5 py-2.5 text-sm" placeholder="Customer churn" disabled={busy} />
+            </label>
+            <label className="space-y-1.5">
+              <span className="text-xs font-medium text-[var(--ink-secondary)]">Column to predict</span>
+              {columns.length ? (
+                <select id="target-variable" value={target} onChange={(event) => setTarget(event.target.value)} required className="w-full px-3 py-2.5 text-sm font-mono" disabled={busy}>
+                  {columns.map(column => <option key={column} value={column}>{column}</option>)}
+                </select>
+              ) : (
+                <input id="target-variable" value={target} onChange={(event) => setTarget(event.target.value)} required
+                  className="w-full px-3.5 py-2.5 text-sm font-mono" placeholder={file ? 'Type the column name' : 'Choose a dataset first'} disabled={busy || !file} />
+              )}
+            </label>
+          </div>
+        </section>
+
+        <section className="grid md:grid-cols-[220px_1fr] gap-4 p-6">
+          <div>
+            <h2 className="font-display text-lg font-medium">Goal</h2>
+            <p className="text-xs text-[var(--muted)] mt-1">What the model is for. The agent uses this to guide its run.</p>
+          </div>
+          <div className="space-y-2">
+            <textarea id="project-goal" value={goal} onChange={(event) => setGoal(event.target.value)} rows={3} maxLength={1500} disabled={busy}
+              className="w-full px-3.5 py-2.5 text-sm leading-relaxed" placeholder="e.g. Predict which customers will churn next month so we can contact them first." />
+            <div className="flex flex-wrap gap-2">
+              {GOAL_EXAMPLES.map(example => (
+                <button key={example} type="button" className="agent-chip whitespace-normal text-left" disabled={busy} onClick={() => setGoal(example)}>{example}</button>
+              ))}
+            </div>
+            <details className="pt-2">
+              <summary className="cursor-pointer font-mono text-[12px] text-[var(--muted)]">Advanced</summary>
+              <label className="mt-3 block space-y-1.5 max-w-sm">
+                <span className="text-xs font-medium text-[var(--ink-secondary)]">Problem type</span>
+                <select aria-label="Problem type" value={problemType} onChange={(event) => setProblemType(event.target.value)} className="w-full px-3 py-2.5 text-sm" disabled={busy}>
+                  <option value="auto">Detect from the target column</option>
+                  <option value="classification">Classification (categories)</option>
+                  <option value="regression">Regression (numbers)</option>
+                </select>
+              </label>
+            </details>
+          </div>
+        </section>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 p-6">
+          <p className="font-mono text-[12px] text-[var(--muted)] max-w-md">The agent runs on its own. You can follow every step live and stop it at any time.</p>
+          <button type="submit" id="project-submit" disabled={!file || !target || !name.trim() || busy} className="btn-taste-primary h-11 px-6 text-sm">
+            {busy ? <><LoaderCircle className="w-4 h-4 animate-spin" />Working…</> : <>Create project and start the agent<ArrowRight className="w-4 h-4" /></>}
+          </button>
         </div>
       </form>
     </div>

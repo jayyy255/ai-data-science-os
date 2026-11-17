@@ -76,10 +76,10 @@ export default function ExplainabilityPage() {
         <div className="flex items-center gap-3">
           <span className="genesis-badge-mint">
             <span className="genesis-beacon"></span>
-            Model Explanations
+            Model explanations
           </span>
         </div>
-        <h1 className="text-3xl font-display font-bold text-white tracking-tight">Explainability & Predictions</h1>
+        <h1 className="text-3xl font-display font-bold text-white tracking-tight">Explainability</h1>
         <div className="bg-brand-dark-surface border border-brand-dark-border rounded-2xl p-8 text-center space-y-4">
           <Activity className="w-12 h-12 text-brand-primary mx-auto opacity-70 animate-pulse" />
           <p className="text-zinc-300 text-base">No active model artifact trained yet.</p>
@@ -99,10 +99,10 @@ export default function ExplainabilityPage() {
           <div className="flex items-center gap-3 mb-2">
             <span className="genesis-badge-mint">
               <span className="genesis-beacon"></span>
-              SHAP & Model Interpretability
+              SHAP values and live predictions
             </span>
           </div>
-          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Explainability & Predictions</h1>
+          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Explainability</h1>
           <p className="text-sm text-zinc-400 mt-1">
             Analyze SHAP feature attribution, investigate individual data decisions, and execute real-time model scoring.
           </p>
@@ -139,12 +139,12 @@ export default function ExplainabilityPage() {
                 <Tooltip
                   contentStyle={{
                     backgroundColor: 'rgba(6, 16, 13, 0.95)',
-                    border: '1px solid rgba(139, 92, 246, 0.3)',
+                    border: '1px solid rgba(79, 151, 220, 0.3)',
                     borderRadius: '12px',
                     color: '#f1f8f5'
                   }}
                 />
-                <Bar dataKey="shap" fill="#8b5cf6" radius={[0, 6, 6, 0]} />
+                <Bar dataKey="shap" fill="#4f97dc" radius={[0, 6, 6, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -179,7 +179,7 @@ export default function ExplainabilityPage() {
                   max={project.rowsCount ? project.rowsCount - 1 : 0}
                   value={row}
                   onChange={e => setRow(e.target.value)}
-                  className="bg-brand-dark-bg/80 border border-brand-dark-border focus:border-brand-primary focus:ring-1 focus:ring-[#8b5cf6] rounded-xl px-4 py-2 text-sm text-zinc-200 outline-none w-32 font-mono"
+                  className="bg-brand-dark-bg/80 border border-brand-dark-border focus:border-brand-primary focus:ring-1 focus:ring-[#4f97dc] rounded-xl px-4 py-2 text-sm text-zinc-200 outline-none w-32 font-mono"
                 />
                 <button
                   disabled={loading}
@@ -242,7 +242,7 @@ export default function ExplainabilityPage() {
                 rows={6}
                 value={input}
                 onChange={e => setInput(e.target.value)}
-                className="w-full bg-brand-dark-bg/90 border border-brand-dark-border focus:border-brand-primary focus:ring-1 focus:ring-[#8b5cf6] rounded-xl p-3 font-mono text-xs text-zinc-200 outline-none leading-relaxed"
+                className="w-full bg-brand-dark-bg/90 border border-brand-dark-border focus:border-brand-primary focus:ring-1 focus:ring-[#4f97dc] rounded-xl p-3 font-mono text-xs text-zinc-200 outline-none leading-relaxed"
               />
             </div>
 

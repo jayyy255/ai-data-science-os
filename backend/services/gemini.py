@@ -4,15 +4,26 @@ from pathlib import Path
 from dotenv import dotenv_values
 from google import genai
 
+def configured_api_key():
+    api_key = os.getenv("GEMINI_API_KEY")
+    # Local launches use backend/.env; production service variables are authoritative.
+    # Isolated tests disable file loading so they never consume the developer's key.
+    if os.getenv('ENVIRONMENT', 'local') == 'local' and os.getenv('AIDSO_LOAD_ENV_FILE', '1') != '0':
+        env_path = Path(__file__).resolve().parents[1] / '.env'
+        if env_path.is_file():
+            api_key = dotenv_values(env_path).get('GEMINI_API_KEY') or api_key
+    return api_key
+
+
+def resolve_api_key():
+    """The usable Gemini key, or None for a missing or placeholder key."""
+    api_key = configured_api_key()
+    return api_key if api_key and not api_key.startswith(('local-', 'dummy-', 'test-', 'AQ.')) else None
+
+
 class GeminiService:
     def __init__(self):
-        api_key = os.getenv("GEMINI_API_KEY")
-        # Local launches use backend/.env; production service variables are authoritative.
-        # Isolated tests disable file loading so they never consume the developer's key.
-        if os.getenv('ENVIRONMENT', 'local') == 'local' and os.getenv('AIDSO_LOAD_ENV_FILE', '1') != '0':
-            env_path = Path(__file__).resolve().parents[1] / '.env'
-            if env_path.is_file():
-                api_key = dotenv_values(env_path).get('GEMINI_API_KEY') or api_key
+        api_key = configured_api_key()
         if api_key and not api_key.startswith(('local-', 'dummy-', 'test-', 'AQ.')):
             self.client = genai.Client(api_key=api_key, http_options={"timeout": 5000})
             self.client_enabled = True

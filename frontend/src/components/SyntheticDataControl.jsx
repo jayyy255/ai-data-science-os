@@ -147,7 +147,7 @@ export default function SyntheticDataControl({ onClose }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Method Picker */}
         <div className="space-y-2">
-          <label className="block text-xs font-semibold uppercase font-mono text-zinc-400">
+          <label className="block text-[13px] font-semibold text-zinc-400">
             Synthesis Method
           </label>
           <div className="grid grid-cols-1 gap-2.5">
@@ -156,13 +156,13 @@ export default function SyntheticDataControl({ onClose }) {
               onClick={() => setMethod('Statistical Distribution Sampling')}
               className={`p-3 rounded-xl border text-left transition-all ${
                 method === 'Statistical Distribution Sampling'
-                  ? 'border-brand-primary bg-brand-primary/10 text-white shadow-[0_0_12px_rgba(139,92,246,0.15)]'
+                  ? 'border-brand-primary bg-brand-primary/10 text-white shadow-[0_0_12px_rgba(79, 151, 220,0.15)]'
                   : 'border-brand-dark-border bg-brand-dark-bg/60 text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold font-mono">Statistical Distribution Sampling</span>
-                <span className="text-[10px] uppercase font-mono bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded">
+                <span className="text-[13px] bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded">
                   Tabular Copula
                 </span>
               </div>
@@ -176,13 +176,13 @@ export default function SyntheticDataControl({ onClose }) {
               onClick={() => setMethod('SMOTE Balancing')}
               className={`p-3 rounded-xl border text-left transition-all ${
                 method === 'SMOTE Balancing'
-                  ? 'border-brand-primary bg-brand-primary/10 text-white shadow-[0_0_12px_rgba(139,92,246,0.15)]'
+                  ? 'border-brand-primary bg-brand-primary/10 text-white shadow-[0_0_12px_rgba(79, 151, 220,0.15)]'
                   : 'border-brand-dark-border bg-brand-dark-bg/60 text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold font-mono">SMOTE Balancing (Oversampling)</span>
-                <span className="text-[10px] uppercase font-mono bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded">
+                <span className="text-[13px] bg-zinc-800 text-zinc-300 px-1.5 py-0.5 rounded">
                   Imbalanced Classes
                 </span>
               </div>
@@ -197,7 +197,7 @@ export default function SyntheticDataControl({ onClose }) {
         <div className="space-y-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label htmlFor="synth-sample-count" className="text-xs font-semibold uppercase font-mono text-zinc-400">
+              <label htmlFor="synth-sample-count" className="text-[13px] font-semibold text-zinc-400">
                 Sample Count (N)
               </label>
               <span className="text-xs font-mono font-bold text-brand-primary">{sampleCount} rows</span>

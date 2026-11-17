@@ -5,7 +5,7 @@ import pickle
 import socket
 import numpy as np
 import pandas as pd
-from services.preprocessing import clean_frame, transformed_preview
+from services.preprocessing import clean_frame, coerce_numeric_text, transformed_preview
 
 OPERATIONS = frozenset({'train', 'predict', 'explain', 'champion', 'profile', 'validate_csv', 'impute', 'transform', 'monitor', 'probe', 'generate_synthetic'})
 
@@ -154,13 +154,13 @@ def execute(operation, payload, files):
         pd.read_csv(io.BytesIO(files['dataset.csv']), nrows=50)
         return {'valid': True}, {}
     if operation == 'impute':
-        frame = pd.read_csv(io.BytesIO(files['dataset.csv']))
+        frame = coerce_numeric_text(pd.read_csv(io.BytesIO(files['dataset.csv'])))
         target = frame[payload['target']].copy()
         output = apply_imputation(frame.drop(columns=[payload['target']]), payload['method'])
         output[payload['target']] = target
         return {}, {'dataset.csv': output.to_csv(index=False).encode()}
     if operation == 'transform':
-        frame = pd.read_csv(io.BytesIO(files['dataset.csv']))
+        frame = coerce_numeric_text(pd.read_csv(io.BytesIO(files['dataset.csv'])))
         feature, target_name = payload['feature'], payload['target']
         if feature == target_name or feature not in frame:
             raise ValueError('Choose a predictor column, not the target')
@@ -200,7 +200,7 @@ def execute(operation, payload, files):
                 'working_directory': os.getcwd(), 'status': Path('/proc/self/status').read_text()}, {}
     if operation == 'generate_synthetic':
         from services.synthetic import generate_synthetic
-        frame = pd.read_csv(io.BytesIO(files['dataset.csv']))
+        frame = coerce_numeric_text(pd.read_csv(io.BytesIO(files['dataset.csv'])))
         method = payload.get('method', 'distribution')
         n_samples = payload.get('n_samples') or payload.get('count')
         if n_samples is not None:

@@ -18,6 +18,7 @@ os.environ['LOCAL_STORAGE_DIR'] = str(Path(test_directory.name) / 'artifacts')
 os.environ['ENVIRONMENT'] = 'local'
 os.environ['AIDSO_MALWARE_SCANNER'] = 'development'
 os.environ['AIDSO_LOAD_ENV_FILE'] = '0'
+os.environ['AIDSO_AUTO_AGENT'] = '0'  # project creation must not start background agent runs in tests
 os.environ.pop('MINIO_ENDPOINT', None)
 os.environ.pop('REDIS_URL', None)
 os.environ.pop('GEMINI_API_KEY', None)

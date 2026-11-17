@@ -19,11 +19,11 @@ export default function TimelinePage() {
         <div className="flex items-center gap-3 mb-2">
           <span className="genesis-badge-mint">
             <span className="genesis-beacon"></span>
-            Immutable Event Ledger
+            Every recorded step
           </span>
         </div>
-        <h1 className="text-3xl font-display font-bold text-white tracking-tight">Timeline Auditing</h1>
-        <p className="text-sm text-zinc-400">Chronological history log of every pipeline trigger, model run, and memory updates.</p>
+        <h1 className="text-3xl font-display font-bold text-white tracking-tight">Timeline</h1>
+        <p className="text-sm text-zinc-400">Every pipeline step, training run and agent action for this project, newest first.</p>
       </div>
 
       {/* Timeline Layout */}
@@ -38,7 +38,7 @@ export default function TimelinePage() {
                 {/* Node icon indicator */}
                 <div className="w-8 h-8 rounded-full bg-brand-dark-card border border-brand-dark-border flex items-center justify-center text-xs font-bold z-10 select-none">
                   <span className={`w-2.5 h-2.5 rounded-full ${
-                    evt.type === 'success' ? 'bg-brand-primary shadow-[0_0_8px_#8b5cf6]' : evt.type === 'warning' ? 'bg-amber-400' : 'bg-brand-primary'
+                    evt.type === 'success' ? 'bg-brand-primary shadow-[0_0_8px_#4f97dc]' : evt.type === 'warning' ? 'bg-amber-400' : 'bg-brand-primary'
                   }`} />
                 </div>
 
@@ -48,7 +48,7 @@ export default function TimelinePage() {
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <h4 className="text-sm font-bold text-zinc-200">{evt.title}</h4>
-                        <span className="text-[10px] uppercase font-mono tracking-wider font-semibold px-1.5 py-0.2 rounded bg-brand-dark-card border border-brand-dark-border text-zinc-400">
+                        <span className="text-[13px] font-semibold px-1.5 py-0.2 rounded bg-brand-dark-card border border-brand-dark-border text-zinc-400">
                           {evt.type}
                         </span>
                       </div>
