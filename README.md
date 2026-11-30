@@ -222,6 +222,10 @@ Key settings in `backend/.env` (see [`backend/.env.example`](backend/.env.exampl
 | `AIDSO_SANDBOX_CPUS` | Maximum CPU cores allocated per sandbox container | `1` |
 | `AIDSO_SANDBOX_MEMORY_MB`| Memory limit in MB per container | `1536` |
 | `AIDSO_SANDBOX_CONCURRENCY`| Maximum simultaneous container runs | `1` |
+| `AIDSO_SANDBOX_BACKEND` | `docker` (`docker run` on a Docker host) or `kubernetes` (one pod per operation) | `docker` |
+| `AIDSO_SANDBOX_NAMESPACE` | Namespace for sandbox pods (Kubernetes backend) | the pod's own namespace |
+| `AIDSO_SANDBOX_POD_START_TIMEOUT` | Seconds a sandbox pod may take to start (Kubernetes backend) | `90` |
+| `AIDSO_SANDBOX_RUNTIME_CLASS` | Optional RuntimeClass for sandbox pods, e.g. `gvisor` (Kubernetes backend) | `""` |
 | `AIDSO_MALWARE_SCANNER` | Scanner mode (`clamav`, `development`, `bypass`) | `clamav` |
 | `CLAMAV_HOST` / `CLAMAV_PORT` | ClamAV daemon connection details | `127.0.0.1` / `3310` |
 | `GEMINI_API_KEY` | Optional Google Gemini API key for assistant chat | `""` |
@@ -263,7 +267,9 @@ npm run build
 
 ## Deployment
 
-Refer to [`DEPLOYMENT.md`](DEPLOYMENT.md) for production guidelines on Render, Railway, or Kubernetes:
+**Kubernetes:** the whole stack (API, worker, frontend, gateway, Redis, ClamAV, and for local clusters PostgreSQL and MinIO) deploys with `kubectl apply -k deploy/k8s/overlays/local` or `.../production`. On Kubernetes the sandbox runs each operation as its own short-lived, offline pod in a locked-down `aidso-sandbox` namespace instead of using a Docker socket. See [`deploy/k8s/README.md`](deploy/k8s/README.md).
+
+Refer to [`DEPLOYMENT.md`](DEPLOYMENT.md) for production guidelines on Render or Railway:
 - **API Service**: Run `uvicorn main:app --host 0.0.0.0 --port $PORT`.
 - **Worker Service**: Run `python worker/worker.py` (or `python worker/web.py` for cloud platforms requiring a bound HTTP port).
 - **Frontend**: Deploy static assets from `frontend/dist` on Vercel, Netlify, or Render Static Sites.

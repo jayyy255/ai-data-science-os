@@ -1,0 +1,19 @@
+# Two namespaces. The application runs in `aidso`. Sandbox pods run in `aidso-sandbox`, which
+# holds nothing else: no Secrets, no services, deny-all networking and the `restricted` Pod
+# Security Standard. A compromised broker can only create restricted, offline pods there.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aidso
+  labels:
+    app.kubernetes.io/name: aidso
+    pod-security.kubernetes.io/enforce: baseline
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aidso-sandbox
+  labels:
+    app.kubernetes.io/name: aidso
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

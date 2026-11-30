@@ -1,4 +1,11 @@
-"""Trusted Docker broker. No cloud/database credentials enter an execution container."""
+"""Trusted execution broker. No cloud/database credentials enter an execution container.
+
+Two interchangeable backends run the same single-use stdin/stdout protocol:
+  docker      `docker run -i` on a private Docker host (local development, a single VM).
+  kubernetes  `kubectl run -i` creates one short-lived pod per operation (Kubernetes clusters,
+              whose nodes run containerd and have no Docker socket to mount).
+Select one with AIDSO_SANDBOX_BACKEND (default: docker).
+"""
 import base64
 import hashlib
 import hmac
@@ -33,6 +40,13 @@ def redact(text):
     return text
 
 
+def backend():
+    name = os.getenv('AIDSO_SANDBOX_BACKEND', 'docker').strip().lower()
+    if name not in ('docker', 'kubernetes'):
+        raise SandboxError('AIDSO_SANDBOX_BACKEND must be docker or kubernetes')
+    return name
+
+
 def docker_environment():
     # Explicit Docker client allowlist, not a copy of the application environment.
     allowed = ('PATH', 'SystemRoot', 'WINDIR', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA',
@@ -40,12 +54,34 @@ def docker_environment():
     return {key: os.environ[key] for key in allowed if key in os.environ}
 
 
-def docker_command(name, timeout):
-    image = os.getenv('AIDSO_SANDBOX_IMAGE', 'aidso-sandbox:local')
+def kubectl_environment():
+    # In-cluster kubectl needs only the API service host/port (plus the mounted service account
+    # token); KUBECONFIG covers a broker running outside the cluster. Nothing else is inherited.
+    allowed = ('PATH', 'SystemRoot', 'WINDIR', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP',
+               'KUBECONFIG', 'KUBERNETES_SERVICE_HOST', 'KUBERNETES_SERVICE_PORT')
+    return {key: os.environ[key] for key in allowed if key in os.environ}
+
+
+def client_environment():
+    return kubectl_environment() if backend() == 'kubernetes' else docker_environment()
+
+
+def _limits():
     memory = int(os.getenv('AIDSO_SANDBOX_MEMORY_MB', '1536'))
     cpu = float(os.getenv('AIDSO_SANDBOX_CPUS', '1'))
     if not 256 <= memory <= 8192 or not .1 <= cpu <= 8:
         raise SandboxError('Invalid sandbox resource limits')
+    return os.getenv('AIDSO_SANDBOX_IMAGE', 'aidso-sandbox:local'), memory, cpu
+
+
+# Same environment for both backends: a scratch HOME and single-threaded numeric libraries.
+JOB_ENV = {'HOME': '/work', 'TMPDIR': '/work', 'NUMBA_CACHE_DIR': '/work/numba', 'OMP_NUM_THREADS': '1',
+           'OPENBLAS_NUM_THREADS': '1', 'MKL_NUM_THREADS': '1', 'NUMEXPR_NUM_THREADS': '1',
+           'LOKY_MAX_CPU_COUNT': '1', 'PYTHONUNBUFFERED': '1', 'PYTHONDONTWRITEBYTECODE': '1'}
+
+
+def docker_command(name, timeout):
+    image, memory, cpu = _limits()
     return ['docker', 'run', '--rm', '--init', '-i', '--pull=never', '--name', name,
             '--network=none', '--read-only', '--user=65532:65532', '--cap-drop=ALL',
             '--security-opt=no-new-privileges:true', '--pids-limit=64', f'--cpus={cpu}',
@@ -53,17 +89,113 @@ def docker_command(name, timeout):
             '--ulimit=nofile=128:128', '--ulimit=core=0:0', f'--ulimit=cpu={timeout}:{timeout + 1}',
             '--tmpfs=/work:rw,noexec,nosuid,nodev,size=256m,mode=1777',
             '--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777',
-            '--env=HOME=/work', '--env=TMPDIR=/work', '--env=NUMBA_CACHE_DIR=/work/numba',
-            '--env=OMP_NUM_THREADS=1', '--env=OPENBLAS_NUM_THREADS=1', '--env=MKL_NUM_THREADS=1',
-            '--env=NUMEXPR_NUM_THREADS=1', '--env=LOKY_MAX_CPU_COUNT=1',
-            '--env=PYTHONUNBUFFERED=1', '--env=PYTHONDONTWRITEBYTECODE=1', image]
+            *[f'--env={key}={value}' for key, value in JOB_ENV.items()], image]
+
+
+# The deny-all NetworkPolicy in deploy/k8s selects pods by these labels.
+SANDBOX_LABELS = {'app.kubernetes.io/name': 'aidso', 'app.kubernetes.io/component': 'sandbox-job'}
+
+
+def kubernetes_namespace():
+    namespace = os.getenv('AIDSO_SANDBOX_NAMESPACE', '').strip()
+    if not namespace:
+        try:
+            with open('/var/run/secrets/kubernetes.io/serviceaccount/namespace', encoding='utf-8') as handle:
+                namespace = handle.read().strip()
+        except OSError:
+            namespace = 'default'
+    if not re.fullmatch(r'[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?', namespace):
+        raise SandboxError('Invalid sandbox namespace')
+    return namespace
+
+
+def pod_start_timeout():
+    seconds = int(os.getenv('AIDSO_SANDBOX_POD_START_TIMEOUT', '90'))
+    if not 5 <= seconds <= 600:
+        raise SandboxError('Invalid sandbox pod start timeout')
+    return seconds
+
+
+def startup_allowance():
+    """Seconds a backend may spend before the job starts. Pods are scheduled; containers are not."""
+    return pod_start_timeout() if backend() == 'kubernetes' else 0
+
+
+def kubernetes_pod(timeout):
+    """Pod spec with the same boundaries as docker_command.
+
+    Network isolation comes from the NetworkPolicy that selects SANDBOX_LABELS and denies all
+    ingress and egress. The pod mounts no service account token, sees no service environment
+    variables, and is deleted by the broker after every operation (activeDeadlineSeconds is the
+    backstop if the broker dies first).
+    """
+    image, memory, cpu = _limits()
+    pull_policy = os.getenv('AIDSO_SANDBOX_IMAGE_PULL_POLICY', 'IfNotPresent')
+    if pull_policy not in ('Always', 'IfNotPresent', 'Never'):
+        raise SandboxError('Invalid sandbox image pull policy')
+    resources = {'cpu': f'{cpu:g}', 'memory': f'{memory}Mi', 'ephemeral-storage': '64Mi'}
+    spec = {
+        'restartPolicy': 'Never',
+        'activeDeadlineSeconds': timeout + pod_start_timeout(),
+        'terminationGracePeriodSeconds': 0,
+        'automountServiceAccountToken': False,
+        'enableServiceLinks': False,
+        'hostNetwork': False, 'hostPID': False, 'hostIPC': False,
+        'securityContext': {'runAsNonRoot': True, 'runAsUser': 65532, 'runAsGroup': 65532,
+                            'seccompProfile': {'type': 'RuntimeDefault'}},
+        'containers': [{
+            'name': 'job', 'image': image, 'imagePullPolicy': pull_policy,
+            'stdin': True, 'stdinOnce': True, 'tty': False,
+            'env': [{'name': key, 'value': value} for key, value in JOB_ENV.items()],
+            'resources': {'requests': resources, 'limits': resources},
+            'securityContext': {'allowPrivilegeEscalation': False, 'privileged': False,
+                                'readOnlyRootFilesystem': True, 'capabilities': {'drop': ['ALL']}},
+            'volumeMounts': [{'name': 'work', 'mountPath': '/work'}, {'name': 'tmp', 'mountPath': '/tmp'}],
+        }],
+        # Memory-backed scratch space, like the Docker backend's tmpfs mounts.
+        'volumes': [{'name': 'work', 'emptyDir': {'medium': 'Memory', 'sizeLimit': '256Mi'}},
+                    {'name': 'tmp', 'emptyDir': {'medium': 'Memory', 'sizeLimit': '64Mi'}}],
+    }
+    runtime_class = os.getenv('AIDSO_SANDBOX_RUNTIME_CLASS', '').strip()
+    if runtime_class:  # e.g. gvisor or kata, for a stronger boundary than the shared node kernel
+        spec['runtimeClassName'] = runtime_class
+    return {'apiVersion': 'v1', 'kind': 'Pod', 'metadata': {'labels': dict(SANDBOX_LABELS)}, 'spec': spec}
+
+
+def kubernetes_command(name, timeout):
+    image = _limits()[0]
+    labels = ','.join(f'{key}={value}' for key, value in SANDBOX_LABELS.items())
+    return ['kubectl', f'--namespace={kubernetes_namespace()}', 'run', name, f'--image={image}',
+            '--restart=Never', '--attach', '--stdin', '--quiet', f'--labels={labels}',
+            f'--pod-running-timeout={pod_start_timeout()}s', '--override-type=merge',
+            '--overrides=' + json.dumps(kubernetes_pod(timeout), separators=(',', ':'))]
+
+
+def execution_command(name, timeout):
+    return kubernetes_command(name, timeout) if backend() == 'kubernetes' else docker_command(name, timeout)
+
+
+def revoke_command(name):
+    if backend() == 'kubernetes':
+        return ['kubectl', f'--namespace={kubernetes_namespace()}', 'delete', 'pod', name,
+                '--ignore-not-found', '--wait=false', '--grace-period=0', '--force']
+    return ['docker', 'rm', '-f', name]
+
+
+def readiness_command():
+    """A cheap check that this broker can start executions (used by the worker's /ready probe)."""
+    if backend() == 'kubernetes':
+        return ['kubectl', f'--namespace={kubernetes_namespace()}', 'auth', 'can-i', 'create', 'pods/attach']
+    return ['docker', 'image', 'inspect', _limits()[0]]
 
 
 def _execute(command, request, name, timeout):
-    env = docker_environment()
+    env = client_environment()
     try:
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
     except OSError as error:
+        if backend() == 'kubernetes':
+            raise SandboxError('Kubernetes sandbox is unavailable. Install kubectl in the broker image and grant it the sandbox Role.') from error
         raise SandboxError('Docker sandbox is unavailable. Configure a Docker execution host and build Dockerfile.sandbox.') from error
     buffers = [bytearray(), bytearray()]
     exceeded = threading.Event()
@@ -90,7 +222,7 @@ def _execute(command, request, name, timeout):
                threading.Thread(target=feed, daemon=True)]
     for thread in threads:
         thread.start()
-    deadline = time.monotonic() + timeout
+    deadline = time.monotonic() + timeout + startup_allowance()
     try:
         while process.poll() is None:
             if exceeded.is_set():
@@ -103,13 +235,13 @@ def _execute(command, request, name, timeout):
         if exceeded.is_set():
             raise SandboxError('Sandbox exceeded its output/log limit')
         if process.returncode:
-            # Do not expose Docker host details, credentials, or raw library logs to clients.
-            raise SandboxError('Sandbox failed to start or exceeded its resource limits. Check the Docker host and sandbox image.')
+            # Do not expose host details, credentials, or raw library logs to clients.
+            raise SandboxError('Sandbox failed to start or exceeded its resource limits. Check the execution host and sandbox image.')
         return bytes(buffers[0]), bytes(buffers[1])
     finally:
-        # A killed CLI does not kill its container: always explicitly revoke the execution.
+        # A killed CLI does not kill its container or pod: always explicitly revoke the execution.
         try:
-            subprocess.run(['docker', 'rm', '-f', name], env=env, stdout=subprocess.DEVNULL,
+            subprocess.run(revoke_command(name), env=env, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=15, check=False)
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -145,7 +277,8 @@ def _run_operation(operation, payload=None, files=None, with_audit=False):
         raise SandboxError('Invalid sandbox timeout')
     job_id = uuid.uuid4().hex
     credential = secrets.token_urlsafe(32)
-    expires_at = time.time() + timeout
+    # A pod may spend part of its window being scheduled; the credential covers that time too.
+    expires_at = time.time() + timeout + startup_allowance()
     body = {'job_id': job_id, 'operation': operation, 'payload': payload or {}, 'expires_at': expires_at,
             'files': {key: base64.b64encode(value).decode('ascii') for key, value in files.items()}}
     body_bytes = json.dumps(body, allow_nan=False, separators=(',', ':')).encode()
@@ -153,9 +286,10 @@ def _run_operation(operation, payload=None, files=None, with_audit=False):
     request = json.dumps({'body': body, 'credential': credential, 'request_digest': digest}).encode()
     if len(request) > MAX_INPUT * 2:
         raise ValueError('Sandbox request exceeds its size limit')
-    command = docker_command('aidso-job-' + job_id, timeout)
+    name = 'aidso-job-' + job_id
+    command = execution_command(name, timeout)
     started = time.monotonic()
-    raw, logs = _execute(command, request, 'aidso-job-' + job_id, timeout)
+    raw, logs = _execute(command, request, name, timeout)
     try:
         response = json.loads(raw)
         signature = response.pop('signature')
@@ -169,7 +303,7 @@ def _run_operation(operation, payload=None, files=None, with_audit=False):
     # Credential lives only for this invocation and is never persisted or returned.
     safe_log = redact(logs.decode('utf-8', errors='replace').replace(credential, '[REDACTED]'))[-12000:]
     credential = None
-    audit = {'execution_id': job_id, 'operation': operation, 'backend': 'docker',
+    audit = {'execution_id': job_id, 'operation': operation, 'backend': backend(),
              'duration_seconds': round(time.monotonic() - started, 3), 'credential_revoked': True,
              'credential_expires_at': expires_at, 'network': 'none', 'read_only_root': True,
              'memory_mb': int(os.getenv('AIDSO_SANDBOX_MEMORY_MB', '1536')),

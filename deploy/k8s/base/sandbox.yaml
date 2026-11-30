@@ -1,0 +1,84 @@
+# Everything the Kubernetes sandbox backend (backend/services/sandbox.py) relies on.
+
+# The API and worker run as this service account. It may only manage pods in aidso-sandbox.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: aidso-broker
+  namespace: aidso
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: aidso-sandbox-runner
+  namespace: aidso-sandbox
+rules:
+  # kubectl run --attach: create the pod, watch it start, attach to its stdin/stdout, then delete it.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/attach"]
+    verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: aidso-broker-runs-sandbox
+  namespace: aidso-sandbox
+subjects:
+  - kind: ServiceAccount
+    name: aidso-broker
+    namespace: aidso
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: aidso-sandbox-runner
+---
+# Sandbox pods set automountServiceAccountToken: false themselves; this covers anything else.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: default
+  namespace: aidso-sandbox
+automountServiceAccountToken: false
+---
+# No network at all: the equivalent of `docker run --network=none`. Attaching to a pod's
+# stdin/stdout goes through the API server and kubelet, not the pod network, so it still works.
+# Requires a CNI that enforces NetworkPolicy (Calico, Cilium, or a managed equivalent).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-deny-all
+  namespace: aidso-sandbox
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+# Caps what a runaway or compromised broker can consume.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sandbox-quota
+  namespace: aidso-sandbox
+spec:
+  hard:
+    pods: "8"
+    limits.cpu: "8"
+    limits.memory: 16Gi
+    requests.ephemeral-storage: 1Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: sandbox-limits
+  namespace: aidso-sandbox
+spec:
+  limits:
+    - type: Container
+      max:
+        cpu: "8"
+        memory: 8Gi

@@ -70,3 +70,9 @@ python -m unittest discover -s tests -v
 ```
 
 The Docker tests exercise network denial, read-only root, non-root identity, capability removal, environment isolation, fresh temporary filesystems and timeout cleanup. Protocol tests cover unique credentials, signatures and unavailable-backend rejection. Workflow tests cover real sandboxed classification/regression, transformations, predictions, SHAP and drift, plus project-scoped assistant evidence/redaction/cache changes.
+
+## Kubernetes backend
+
+On Kubernetes there is no Docker socket to mount, so set `AIDSO_SANDBOX_BACKEND=kubernetes`. The broker then runs each operation with `kubectl run --attach --stdin` as a single-use pod in the `aidso-sandbox` namespace, using the same image, stdin/stdout protocol and HMAC response binding. The pod is non-root (65532), has a read-only root filesystem, drops all capabilities, uses RuntimeDefault seccomp and memory-backed scratch volumes, mounts no service account token, and gets no network (a deny-all NetworkPolicy, which needs an enforcing CNI such as Calico or Cilium). The broker deletes it after every operation, and `activeDeadlineSeconds` deletes it if the broker dies. The namespace enforces the `restricted` Pod Security Standard and a ResourceQuota, and the broker's service account can only manage pods there. Per-pod PID and file-descriptor ulimits have no Kubernetes equivalent; set the node's `podPidsLimit` if needed.
+
+Real-cluster tests: `AIDSO_TEST_KUBERNETES=1 AIDSO_SANDBOX_NAMESPACE=aidso-sandbox python -m unittest tests.test_sandbox`. Manifests and setup are in [`deploy/k8s/README.md`](deploy/k8s/README.md).

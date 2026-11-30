@@ -1,0 +1,25 @@
+# Production cluster: managed PostgreSQL and AWS S3, ClamAV scanning, images from your registry.
+#   1. Push the three images (backend, frontend, sandbox) and set their names below.
+#   2. Create the Secret (never commit it):
+#        kubectl create namespace aidso
+#        kubectl -n aidso create secret generic aidso-secrets --from-env-file=secrets.env
+#      using secrets.env.example as the template.
+#   3. Set the host in ingress.yaml and CORS_ORIGINS below, then: kubectl apply -k deploy/k8s/overlays/production
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - ingress.yaml
+
+images:
+  - {name: aidso-backend, newName: registry.example.com/aidso/backend, newTag: "1.0.0"}
+  - {name: aidso-frontend, newName: registry.example.com/aidso/frontend, newTag: "1.0.0"}
+
+patches:
+  - target: {kind: ConfigMap, name: aidso-config}
+    patch: |-
+      - {op: replace, path: /data/CORS_ORIGINS, value: "https://aidso.example.com"}
+      - {op: replace, path: /data/AIDSO_SANDBOX_IMAGE, value: "registry.example.com/aidso/sandbox:1.0.0"}
+  - target: {kind: Deployment, name: worker}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 2}

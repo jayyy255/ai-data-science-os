@@ -1,0 +1,209 @@
+# API, background worker and frontend. The API and worker share one image (backend/Dockerfile).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: aidso
+  labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: backend}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: backend}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: backend}
+    spec:
+      serviceAccountName: aidso-broker   # profiling and CSV validation run in sandbox pods
+      # Wait for the database rather than crash-looping while it starts.
+      initContainers:
+        - name: wait-for-database
+          image: aidso-backend
+          command: ["python", "-c"]
+          args:
+            - |
+              import time
+              from database.connection import engine  # same driver and URL handling as the app
+              for attempt in range(90):
+                  try:
+                      engine.connect().close()
+                      break
+                  except Exception:
+                      time.sleep(2)
+              else:
+                  raise SystemExit('database unavailable')
+          envFrom:
+            - secretRef: {name: aidso-secrets}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+      containers:
+        - name: backend
+          image: aidso-backend
+          ports: [{name: http, containerPort: 8000}]
+          envFrom:
+            - configMapRef: {name: aidso-config}
+            - secretRef: {name: aidso-secrets}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1536Mi}
+          startupProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 20
+            timeoutSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: aidso
+spec:
+  selector: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: backend}
+  ports: [{name: http, port: 8000, targetPort: http}]
+---
+# Claims queued jobs with an atomic compare-and-set, so replicas can be added for parallel runs.
+# Training itself happens in sandbox pods, so the worker needs little CPU or memory.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: aidso
+  labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: worker}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: worker}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: worker}
+    spec:
+      serviceAccountName: aidso-broker
+      terminationGracePeriodSeconds: 60
+      # Wait for the database rather than crash-looping while it starts.
+      initContainers:
+        - name: wait-for-database
+          image: aidso-backend
+          command: ["python", "-c"]
+          args:
+            - |
+              import time
+              from database.connection import engine  # same driver and URL handling as the app
+              for attempt in range(90):
+                  try:
+                      engine.connect().close()
+                      break
+                  except Exception:
+                      time.sleep(2)
+              else:
+                  raise SystemExit('database unavailable')
+          envFrom:
+            - secretRef: {name: aidso-secrets}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+      containers:
+        - name: worker
+          image: aidso-backend
+          # Supervises worker/worker.py and serves /health (liveness) and /ready (can start sandbox pods).
+          command: ["python", "worker/web.py"]
+          ports: [{name: health, containerPort: 10000}]
+          env:
+            - {name: PORT, value: "10000"}
+          envFrom:
+            - configMapRef: {name: aidso-config}
+            - secretRef: {name: aidso-secrets}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            httpGet: {path: /ready, port: health}
+            periodSeconds: 15
+            timeoutSeconds: 8
+          livenessProbe:
+            httpGet: {path: /health, port: health}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: aidso
+  labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: frontend}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: frontend}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: frontend}
+    spec:
+      containers:
+        - name: frontend
+          image: aidso-frontend
+          ports: [{name: http, containerPort: 80}]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          readinessProbe:
+            httpGet: {path: /, port: http}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: aidso
+spec:
+  selector: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: frontend}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+# Same routing as the compose api-gateway: /api to the backend, everything else to the frontend.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: aidso
+  labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: gateway}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: gateway}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: gateway}
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports: [{name: http, containerPort: 80}]
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+          readinessProbe:
+            tcpSocket: {port: http}
+      volumes:
+        - name: config
+          configMap: {name: gateway-nginx}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: aidso
+spec:
+  selector: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: gateway}
+  ports: [{name: http, port: 80, targetPort: http}]

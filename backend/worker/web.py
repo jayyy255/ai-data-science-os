@@ -30,14 +30,13 @@ class WorkerState:
         # Cache both success and failure to bound work on this public endpoint.
         with self.lock:
             if time.monotonic() - self.checked_at >= 30:
-                from services.sandbox import docker_environment
+                from services.sandbox import SandboxError, client_environment, readiness_command
                 try:
-                    result = subprocess.run(['docker', 'image', 'inspect',
-                        os.getenv('AIDSO_SANDBOX_IMAGE', 'aidso-sandbox:local')],
+                    result = subprocess.run(readiness_command(),
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        timeout=5, env=docker_environment())
+                        timeout=5, env=client_environment())
                     self.execution_ready = result.returncode == 0
-                except (OSError, subprocess.TimeoutExpired):
+                except (OSError, subprocess.TimeoutExpired, SandboxError):
                     self.execution_ready = False
                 self.checked_at = time.monotonic()
         return self.alive() and self.execution_ready
@@ -54,7 +53,8 @@ def make_server(port, state, host='0.0.0.0'):
                 ok = state.ready()
                 body = {'check': 'execution_prerequisites', 'ready': ok,
                         'worker_process': 'running' if state.alive() else 'unavailable',
-                        'docker_engine_and_image': 'available' if state.execution_ready else 'unavailable',
+                        'sandbox_backend': os.getenv('AIDSO_SANDBOX_BACKEND', 'docker'),
+                        'sandbox_execution': 'available' if state.execution_ready else 'unavailable',
                         'note': 'Database, storage access and successful training are not verified by this endpoint.'}
             else:
                 self.send_error(404)
