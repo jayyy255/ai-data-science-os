@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from database.connection import get_db
 from database.models import Project, TimelineEvent, KnowledgeCard, TrainingJob, User
 from services.model_search import family, resolve_models
+from services.rate_limit import training_rate_limit
 from services.security import get_current_user
 
 router = APIRouter(prefix="/api/projects", tags=["training"])
@@ -29,7 +30,8 @@ def model_family(project_id: str, current_user: User = Depends(get_current_user)
 @router.post("/{project_id}/train")
 def trigger_training(project_id: str, imputation_method: str = "Median",
                      current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
-                     models: Annotated[Optional[list[str]], Query(description="Subset of the task's model family; omit for all of it")] = None):
+                     models: Annotated[Optional[list[str]], Query(description="Subset of the task's model family; omit for all of it")] = None,
+                     _rate_limited: None = Depends(training_rate_limit)):
     if imputation_method not in {'Median', 'Mean', 'Mode', 'KNN', 'Auto'}:
         raise HTTPException(status_code=400, detail='Unsupported imputation method')
     project = owned(db, project_id, current_user, lock=True)

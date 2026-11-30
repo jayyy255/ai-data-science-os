@@ -13,16 +13,19 @@ from database.schema import initialize_database
 from database.models import TrainingJob, Project, TimelineEvent, KnowledgeCard, WorkerHeartbeat
 from pipeline.kafka_worker import TrainingWorker
 
-def main():
+def main(once=False):
+    """Poll the database queue. With once=True (Kubernetes ScaledJob pods), run at most one job and exit."""
     initialize_database(engine)
     print("Starting background training database worker...")
     db_session_maker = SessionLocal
     training_pipeline = TrainingWorker(db_session_maker=db_session_maker)
     
-    # Clean up any stuck 'running' jobs from prior crashes/restarts
+    # Clean up 'running' jobs whose worker died (crash, eviction, node loss). On Kubernetes a worker
+    # pod starts for every job, so this runs often; set the age above the pod's activeDeadlineSeconds.
+    stale_after = timedelta(minutes=float(os.getenv('AIDSO_STALE_RUNNING_JOB_MINUTES', '360')))
     db_cleanup = db_session_maker()
     try:
-        stuck_jobs = db_cleanup.query(TrainingJob).filter(TrainingJob.status == 'running', TrainingJob.started_at < datetime.utcnow() - timedelta(hours=6)).all()
+        stuck_jobs = db_cleanup.query(TrainingJob).filter(TrainingJob.status == 'running', TrainingJob.started_at < datetime.utcnow() - stale_after).all()
         for j in stuck_jobs:
             j.status = 'failed'
             j.completed_at = datetime.utcnow()
@@ -173,8 +176,11 @@ def main():
             print(f"Worker database query loop error: {db_err}")
             db.close()
         
+        if once:
+            # One pod per queued job: exit after one claimed job, or at once if another pod got it.
+            break
         # Sleep briefly to avoid high CPU usage
         time.sleep(3)
 
 if __name__ == "__main__":
-    main()
+    main(once='--once' in sys.argv[1:] or os.getenv('AIDSO_WORKER_ONCE') == '1')

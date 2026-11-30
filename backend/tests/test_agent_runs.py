@@ -13,6 +13,7 @@ from unittest.mock import patch
 from tests import test_agent as base  # isolated database, storage and seed data
 
 os.environ['AIDSO_AGENT_POLL_SECONDS'] = '0.01'
+os.environ['AIDSO_TRAINING_RATE_LIMIT'] = '0'  # these tests start many trainings; tests/test_rate_limit_and_authorization covers the limit
 
 from langchain_core.messages import AIMessage
 from database.connection import SessionLocal, engine

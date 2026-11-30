@@ -9,6 +9,10 @@ data:
   ENVIRONMENT: production
   AIDSO_LOAD_ENV_FILE: "0"
   REDIS_URL: redis://redis:6379/0
+  # Training requests (POST /train, agent runs, projects that start the agent) per client IP per minute.
+  AIDSO_TRAINING_RATE_LIMIT: "2"
+  # Proxies in front of the API that append X-Forwarded-For: the gateway.
+  AIDSO_TRUSTED_PROXY_HOPS: "1"
   CORS_ORIGINS: https://aidso.example.com
   AWS_REGION: eu-north-1
   S3_BUCKET: aidso-prod-storage

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 import io
@@ -14,6 +14,7 @@ from services.gemini import GeminiService
 from services.storage.factory import get_storage_provider
 from services.sandbox import run_operation, SandboxError
 from services.cache import RedisCacheService
+from services.rate_limit import enforce_training_limit
 from services.security import get_current_user
 from services.uploads import reserve, owned_upload, stage, validate_upload, MAX_BYTES
 from services.model_search import family_names
@@ -135,6 +136,7 @@ def get_presigned_download_model(project_id: str, model_name: str = None, curren
 
 @router.post("")
 async def create_project(
+    request: Request,
     name: str = Form(...),
     target_variable: str = Form(...),
     description: str = Form(''),
@@ -146,6 +148,9 @@ async def create_project(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    if auto_agent and os.getenv('AIDSO_AUTO_AGENT', '1') != '0':
+        # The project hands straight to the agent, which trains: it counts as a training request.
+        enforce_training_limit(request)
     if file:
         content = await file.read(MAX_BYTES + 1)
         if not content or len(content) > MAX_BYTES:
