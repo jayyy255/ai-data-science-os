@@ -222,6 +222,8 @@ Key settings in `backend/.env` (see [`backend/.env.example`](backend/.env.exampl
 | `AIDSO_SANDBOX_CPUS` | Maximum CPU cores allocated per sandbox container | `1` |
 | `AIDSO_SANDBOX_MEMORY_MB`| Memory limit in MB per container | `1536` |
 | `AIDSO_SANDBOX_CONCURRENCY`| Maximum simultaneous container runs | `1` |
+| `AIDSO_TRAINING_RATE_LIMIT` | Training requests (train, agent runs, projects that start the agent) per client IP per minute; `0` disables | `2` |
+| `AIDSO_TRUSTED_PROXY_HOPS` | Proxies you control in front of the API that append `X-Forwarded-For` (used to find the client IP) | `0` |
 | `AIDSO_SANDBOX_BACKEND` | `docker` (`docker run` on a Docker host) or `kubernetes` (one pod per operation) | `docker` |
 | `AIDSO_SANDBOX_NAMESPACE` | Namespace for sandbox pods (Kubernetes backend) | the pod's own namespace |
 | `AIDSO_SANDBOX_POD_START_TIMEOUT` | Seconds a sandbox pod may take to start (Kubernetes backend) | `90` |
@@ -267,7 +269,7 @@ npm run build
 
 ## Deployment
 
-**Kubernetes:** the whole stack (API, worker, frontend, gateway, Redis, ClamAV, and for local clusters PostgreSQL and MinIO) deploys with `kubectl apply -k deploy/k8s/overlays/local` or `.../production`. On Kubernetes the sandbox runs each operation as its own short-lived, offline pod in a locked-down `aidso-sandbox` namespace instead of using a Docker socket. See [`deploy/k8s/README.md`](deploy/k8s/README.md).
+**Kubernetes:** the whole stack (API, worker, frontend, gateway, Redis, ClamAV, and for local clusters PostgreSQL and MinIO) deploys with `kubectl apply -k deploy/k8s/overlays/local` or `.../production`. Training workers start as jobs arrive, from 0 up to 50 at once (KEDA), and training requests are limited to 2 per client IP per minute. On Kubernetes the sandbox runs each operation as its own short-lived, offline pod in a locked-down `aidso-sandbox` namespace instead of using a Docker socket. See [`deploy/k8s/README.md`](deploy/k8s/README.md).
 
 Refer to [`DEPLOYMENT.md`](DEPLOYMENT.md) for production guidelines on Render or Railway:
 - **API Service**: Run `uvicorn main:app --host 0.0.0.0 --port $PORT`.

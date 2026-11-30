@@ -37,7 +37,8 @@ def get_owned_project(project_id: str, user: User, db: Session) -> Project:
     project = db.query(Project).filter_by(id=project_id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    if project.username and project.username != user.username:
+    # Fail closed: a project without an owner belongs to nobody, not to everybody.
+    if not project.username or project.username != user.username:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
 
@@ -96,7 +97,7 @@ def authenticate_predict_request(
             .first()
         )
         if session:
-            if project.username and project.username != session.username:
+            if not project.username or project.username != session.username:
                 raise HTTPException(status_code=403, detail="Unauthorized access to this project")
             return project
 
@@ -104,7 +105,7 @@ def authenticate_predict_request(
 
     # 3. Check session cookie via optional_user
     if optional_user:
-        if project.username and project.username != optional_user.username:
+        if not project.username or project.username != optional_user.username:
             raise HTTPException(status_code=403, detail="Unauthorized access to this project")
         return project
 

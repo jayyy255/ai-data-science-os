@@ -1,0 +1,3 @@
+images:
+  - path: spec/jobTargetRef/template/spec/containers/image
+    kind: ScaledJob

@@ -16,6 +16,7 @@ os.environ['ENVIRONMENT'] = 'local'
 os.environ['AIDSO_MALWARE_SCANNER'] = 'development'
 os.environ['AIDSO_LOAD_ENV_FILE'] = '0'
 os.environ['AIDSO_AUTO_AGENT'] = '0'  # project creation must not start background agent runs in tests
+os.environ['AIDSO_TRAINING_RATE_LIMIT'] = '0'  # these tests start many trainings; tests/test_rate_limit_and_authorization covers the limit
 for name in ('MINIO_ENDPOINT', 'REDIS_URL', 'GEMINI_API_KEY'):
     os.environ.pop(name, None)
 
