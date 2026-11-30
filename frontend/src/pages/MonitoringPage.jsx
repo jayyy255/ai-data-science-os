@@ -62,10 +62,10 @@ export default function MonitoringPage() {
           <div className="flex items-center gap-3 mb-2">
             <span className="genesis-badge-mint">
               <span className="genesis-beacon"></span>
-              Live Drift Detection & PSI Monitor
+              Population stability index
             </span>
           </div>
-          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Model Monitoring & Drift</h1>
+          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Monitoring and drift</h1>
           <p className="text-sm text-zinc-400 mt-1">
             Compare production observations against the baseline training distribution via Population Stability Index (PSI).
           </p>
@@ -153,7 +153,7 @@ export default function MonitoringPage() {
 
             <div className="flex items-center gap-3">
               <div className="bg-brand-dark-bg/80 border border-brand-dark-border px-4 py-2 rounded-xl text-right">
-                <span className="text-[10px] font-mono text-zinc-500 block uppercase">Max Feature PSI</span>
+                <span className="text-[13px] text-zinc-500 block">Max Feature PSI</span>
                 <span className={`text-base font-bold font-mono ${result.driftPsi > 0.2 ? 'text-amber-400' : 'text-brand-primary'}`}>
                   {result.driftPsi.toFixed(4)}
                 </span>

@@ -1,0 +1,30 @@
+# Non-secret settings shared by the API and the worker. Secrets (DATABASE_URL, AWS keys,
+# GEMINI_API_KEY) live in the `aidso-secrets` Secret, which each overlay provides.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aidso-config
+  namespace: aidso
+data:
+  ENVIRONMENT: production
+  AIDSO_LOAD_ENV_FILE: "0"
+  REDIS_URL: redis://redis:6379/0
+  CORS_ORIGINS: https://aidso.example.com
+  AWS_REGION: eu-north-1
+  S3_BUCKET: aidso-prod-storage
+  AIDSO_MALWARE_SCANNER: clamav
+  CLAMAV_HOST: clamav
+  CLAMAV_PORT: "3310"
+  # Sandbox: one short-lived pod per operation in the aidso-sandbox namespace.
+  AIDSO_SANDBOX_BACKEND: kubernetes
+  AIDSO_SANDBOX_NAMESPACE: aidso-sandbox
+  AIDSO_SANDBOX_IMAGE: aidso-sandbox:latest
+  AIDSO_SANDBOX_IMAGE_PULL_POLICY: IfNotPresent
+  AIDSO_SANDBOX_MEMORY_MB: "1536"
+  AIDSO_SANDBOX_CPUS: "1"
+  AIDSO_SANDBOX_CONCURRENCY: "2"
+  AIDSO_SANDBOX_TRAIN_TIMEOUT: "900"
+  AIDSO_SANDBOX_TIMEOUT: "120"
+  AIDSO_SANDBOX_POD_START_TIMEOUT: "90"
+  # Optional stronger isolation if the cluster offers it, e.g. gvisor or kata.
+  AIDSO_SANDBOX_RUNTIME_CLASS: ""

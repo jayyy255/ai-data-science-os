@@ -119,8 +119,51 @@ class TrainingJob(Base):
     artifact_path = Column(String, nullable=True)
     metrics_json = Column(JSON, nullable=True)
     imputation_method = Column(String, nullable=False, default='Median')
+    models_json = Column(JSON, nullable=True)  # subset of the task's model family; null = whole family
 
     project = relationship("Project")
+
+class AgentRun(Base):
+    """One autonomous agent run: a goal, the steps the agent took and its final report."""
+    __tablename__ = 'agent_runs'
+
+    id = Column(String, primary_key=True)
+    project_id = Column(String, ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    username = Column(String, nullable=False)
+    goal = Column(String, nullable=False)
+    mode = Column(String, nullable=False, default='auto')          # auto | review
+    status = Column(String, nullable=False, default='queued')      # queued, running, waiting_approval, completed, failed, cancelled
+    planner = Column(String, nullable=True)                         # gemini | local
+    steps_json = Column(JSON, nullable=True)
+    pending_json = Column(JSON, nullable=True)                      # change awaiting the user's decision in review mode
+    decision = Column(String, nullable=True)                        # approve | reject
+    report = Column(String, nullable=True)
+    error = Column(String, nullable=True)
+    cancel_requested = Column(Boolean, default=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)
+
+
+class ModelVersion(Base):
+    """A registered, immutable copy of a trained model; survives later retraining."""
+    __tablename__ = 'model_versions'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(String, ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    model_name = Column(String, nullable=False)
+    problem_type = Column(String, nullable=False)
+    metric_name = Column(String, nullable=False)
+    validation_metric = Column(Float, nullable=True)
+    test_metric = Column(Float, nullable=True)
+    artifact_path = Column(String, nullable=False)
+    training_job_id = Column(Integer, nullable=True)
+    details_json = Column(JSON, nullable=True)      # imputation, preprocessing plan, family, params
+    registered_by = Column(String, nullable=False, default='user')   # user | agent
+    note = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
 
 class WorkerHeartbeat(Base):
     __tablename__ = 'worker_heartbeats'

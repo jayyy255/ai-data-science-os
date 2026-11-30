@@ -76,7 +76,7 @@ export default function FeatureEngineeringPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Feature Engineering</h1>
+          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Feature engineering</h1>
           <p className="text-sm text-zinc-400">Manage automated transformations, NLP text pipelines, and commit custom overrides.</p>
         </div>
 
@@ -162,7 +162,7 @@ export default function FeatureEngineeringPage() {
                 <div className="flex items-start justify-between">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono uppercase text-zinc-500">Feature Variable</span>
+                      <span className="text-[13px] text-zinc-500">Feature Variable</span>
                       {isNlp && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-primary/10 text-brand-primary border border-brand-primary/30">
                           <FileText className="w-3 h-3 text-brand-primary" />
@@ -182,24 +182,24 @@ export default function FeatureEngineeringPage() {
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-[10px] font-mono text-zinc-500 uppercase">Recommended Action</span>
+                  <span className="text-[13px] text-zinc-500">Recommended Action</span>
                   <p className="text-sm font-semibold text-brand-primary">{dec.decision}</p>
                 </div>
 
                 <div className="space-y-1">
-                  <span className="text-[10px] font-mono text-zinc-500 uppercase">Reasoning Basis</span>
+                  <span className="text-[13px] text-zinc-500">Reasoning Basis</span>
                   <p className="text-xs text-zinc-400 leading-relaxed">{dec.reason}</p>
                 </div>
 
                 {/* NLP Strategy Indicator Callout */}
                 {isNlp && (
-                  <div className="p-3 rounded-lg bg-violet-950/30 border border-brand-primary/25 space-y-1.5">
+                  <div className="p-3 rounded-lg bg-sky-950/30 border border-brand-primary/25 space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono uppercase text-brand-primary font-bold flex items-center gap-1.5">
+                      <span className="text-[13px] text-brand-primary font-bold flex items-center gap-1.5">
                         <Sparkles className="w-3 h-3 text-brand-primary" />
                         Text Strategy Indicator
                       </span>
-                      <span className="text-[10px] font-mono text-white bg-violet-500/20 border border-brand-primary/30 px-1.5 py-0.5 rounded">
+                      <span className="text-[10px] font-mono text-white bg-sky-500/20 border border-brand-primary/30 px-1.5 py-0.5 rounded">
                         TF-IDF & NLP
                       </span>
                     </div>
@@ -213,7 +213,7 @@ export default function FeatureEngineeringPage() {
               {/* Evaluation Comparison Panel */}
               {metrics && (
                 <div className="mt-4 p-3 bg-zinc-900/50 border border-zinc-800 rounded-lg space-y-2">
-                  <span className="text-[10px] font-mono text-zinc-500 uppercase block">Transformation Impact Analysis</span>
+                  <span className="text-[13px] text-zinc-500 block">Transformation Impact Analysis</span>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="space-y-1">
                       <span className="text-zinc-500">Absolute Target Correlation</span>

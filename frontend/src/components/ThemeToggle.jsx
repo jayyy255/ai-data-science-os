@@ -11,10 +11,9 @@ export default function ThemeToggle() {
       onClick={toggleTheme}
       aria-label={label}
       title={label}
-      className="theme-toggle glass-icon-button flex items-center justify-center gap-2 rounded-full border border-brand-dark-border hover:border-brand-primary/40 hover:text-brand-primary px-3 py-1.5 text-zinc-300 transition-all cursor-pointer bg-brand-dark-surface/60"
+      className="theme-toggle inline-flex items-center justify-center w-9 h-9 rounded-full border border-[var(--border-hover)] text-[var(--ink)] hover:bg-[var(--surface-subtle)] transition-colors cursor-pointer"
     >
-      <Icon className="h-4 w-4 text-brand-primary" />
-      <span className="hidden md:inline text-xs font-semibold">{theme === 'light' ? 'Light' : 'Dark'}</span>
+      <Icon className="h-4 w-4" />
     </button>
   );
 }

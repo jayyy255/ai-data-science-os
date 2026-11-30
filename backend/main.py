@@ -11,6 +11,8 @@ from database.models import WorkerHeartbeat
 from routers.projects import router as projects_router
 from routers.training import router as training_router
 from routers.chat import router as chat_router
+from routers.agent import router as agent_router
+from routers.registry import router as registry_router
 from routers.auth import router as auth_router
 from routers.inference import router as inference_router
 from routers.serving import router as serving_router
@@ -19,6 +21,9 @@ from database.schema import initialize_database
 from sqlalchemy import text
 from services.security import get_current_user
 initialize_database(engine)
+
+from services.agent.runner import recover_interrupted_runs
+recover_interrupted_runs()
 
 with engine.connect() as conn:
     # Seed dummy user: dummy_user / dummy@aidso.ai / password123
@@ -66,6 +71,8 @@ app.add_middleware(
 app.include_router(projects_router)
 app.include_router(training_router)
 app.include_router(chat_router)
+app.include_router(agent_router)
+app.include_router(registry_router)
 app.include_router(auth_router)
 app.include_router(inference_router)
 app.include_router(serving_router)

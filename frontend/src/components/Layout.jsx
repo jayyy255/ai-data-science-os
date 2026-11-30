@@ -2,12 +2,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useProjectStore } from '../store/useProjectStore';
 import ThemeToggle from './ThemeToggle';
-import { FolderKanban, Database, BarChart3, Sliders, Cpu, Eye, GitCommit, FileText, MessageSquare, Archive, Activity, Menu, X, LogOut, Sparkles, User, ChevronDown } from 'lucide-react';
+import { Menu, X, LogOut, User, ChevronDown } from 'lucide-react';
 
 export default function Layout({ children }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { getActiveProject, activeProjectId, currentUser, logout, fetchProjects, error, clearError, loading, fetchProjectDetails, fetchProjectJobs } = useProjectStore();
+  const {
+    getActiveProject, activeProjectId, currentUser, logout,
+    fetchProjects, error, clearError, loading,
+    fetchProjectDetails, fetchProjectJobs
+  } = useProjectStore();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -29,6 +33,7 @@ export default function Layout({ children }) {
 
   useEffect(() => {
     mainRef.current?.scrollTo(0, 0);
+    window.scrollTo(0, 0);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -77,74 +82,64 @@ export default function Layout({ children }) {
   }, [activeProject.id, activeProject.status, fetchProjectDetails, fetchProjectJobs]);
 
   const navLinks = [
-    { name: 'Project Overview', path: '/overview', icon: FolderKanban },
-    { name: 'Timeline Auditing', path: '/timeline', icon: GitCommit },
-    { name: 'Dataset Intelligence', path: '/dataset', icon: Database },
-    { name: 'Chat Assistant', path: '/assistant', icon: MessageSquare },
-    { name: 'EDA & Profiling', path: '/eda', icon: BarChart3 },
-    { name: 'Feature Engineering', path: '/features', icon: Sliders },
-    { name: 'Training & HPO', path: '/training', icon: Cpu },
-    { name: 'Explainability (SHAP)', path: '/explainability', icon: Eye },
-    { name: 'Knowledge Card', path: '/knowledge-card', icon: FileText },
-    { name: 'Model Registry', path: '/registry', icon: Archive },
-    { name: 'Monitoring & Drift', path: '/monitoring', icon: Activity },
+    { name: 'Overview', path: '/overview' },
+    { name: 'Agent', path: '/assistant' },
+    { name: 'Timeline', path: '/timeline' },
+    { name: 'Dataset', path: '/dataset' },
+    { name: 'EDA and profiling', path: '/eda' },
+    { name: 'Feature engineering', path: '/features' },
+    { name: 'Training', path: '/training' },
+    { name: 'Explainability', path: '/explainability' },
+    { name: 'Knowledge card', path: '/knowledge-card' },
+    { name: 'Model registry', path: '/registry' },
+    { name: 'Monitoring and drift', path: '/monitoring' },
   ];
 
   return (
-    <div className="app-shell min-h-screen text-zinc-100 flex flex-col font-body">
-      <a href="#main-content" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>Skip to content</a>
-      
-      {/* Top Navbar */}
-      <header className="glass-header h-16 px-4 lg:px-6 flex items-center justify-between sticky top-0 z-40">
-        <div className="flex items-center gap-3">
+    <div className="app-shell min-h-screen text-[var(--ink)] flex flex-col font-body bg-[var(--bg)]">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:p-3 focus:bg-[var(--accent)] focus:text-[var(--accent-ink)] focus:rounded-md">
+        Skip to content
+      </a>
+
+      {/* ====================================================================
+          TOP NAVBAR (design-taste standard: 72px fixed, architectural 1px hairline)
+          ==================================================================== */}
+      <header className="app-header h-[64px] px-6 lg:px-8 flex items-center justify-between sticky top-0 z-40">
+        <div className="flex items-center gap-4">
           {showSidebar && (
             <button
               ref={menuButtonRef}
               aria-label={mobileMenuOpen ? 'Close navigation' : 'Open navigation'}
               aria-expanded={mobileMenuOpen}
-              aria-controls="workspace-navigation"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="glass-icon-button p-2 hover:bg-brand-dark-card rounded-full border border-white/10 lg:hidden text-zinc-400"
+              className="p-2 hover:bg-[var(--surface-subtle)] rounded-lg border border-[var(--border)] lg:hidden text-[var(--muted)]"
             >
               <Menu className="w-5 h-5" />
             </button>
           )}
 
-          {/* ADS Stitch Logo */}
-          <Link to="/" className="flex items-center gap-2.5 cursor-pointer group">
-            <div className="glass-logo w-9 h-9 rounded-xl flex items-center justify-center font-display font-black text-sm tracking-tight text-white group-hover:scale-105 transition-transform shadow-[0_0_15px_rgba(139,92,246,0.4)]">
-              ADS
-            </div>
-            <div className="flex flex-col">
-              <div className="flex items-center gap-1.5 leading-none">
-                <span className="font-display font-extrabold text-lg tracking-tight text-white group-hover:text-brand-primary transition-colors">
-                  ADS
-                </span>
-                <span className="text-[10px] uppercase font-mono tracking-widest text-violet-300 font-bold px-1.5 py-0.5 rounded-full bg-brand-primary/15 border border-brand-primary/30">
-                  v4.19
-                </span>
-              </div>
-              <span className="text-[10px] text-zinc-400 font-medium tracking-wide">Automated Platform</span>
-            </div>
-          </Link>
-
-          {activeProject?.name && isWorkspacePath && (
-            <div className="hidden xl:flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.03] border border-white/10 text-xs text-zinc-400">
-              <span className="text-zinc-500 font-mono text-[10px] uppercase">Active:</span>
-              <span className="font-semibold text-zinc-200 max-w-44 truncate">{activeProject.name}</span>
-            </div>
-          )}
+          <Link to="/" className="font-display text-[22px] font-semibold tracking-tight text-[var(--ink)]" aria-label="ADS projects">ADS</Link>
+          <nav className="hidden md:flex items-center gap-2 font-mono text-[12px] text-[var(--muted)]" aria-label="Breadcrumb">
+            <span aria-hidden="true">/</span>
+            <Link to="/" className={activePath === '/' ? 'text-[var(--ink)]' : 'hover:text-[var(--ink)]'}>Projects</Link>
+            {activeProject?.name && isWorkspacePath && (<>
+              <span aria-hidden="true">/</span>
+              <span className="text-[var(--ink)] max-w-56 truncate">{activeProject.name}</span>
+            </>)}
+            {activePath === '/create-project' && (<><span aria-hidden="true">/</span><span className="text-[var(--ink)]">New project</span></>)}
+          </nav>
         </div>
 
         {/* User Details & Action Controls */}
-        <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-3">
+          {activePath !== '/' && activePath !== '/create-project' && (
           <Link
             to="/create-project"
-            className="hidden sm:inline-flex items-center gap-1.5 btn-genesis-primary px-4 py-2 text-xs font-bold"
+            className="hidden sm:inline-flex np-pill np-pill--solid"
           >
-            <Sparkles className="w-3.5 h-3.5 text-white" />
-            <span>New Project</span>
+            <span>+ New project</span>
           </Link>
+          )}
 
           <ThemeToggle />
 
@@ -154,29 +149,29 @@ export default function Layout({ children }) {
                 type="button"
                 id="user-menu-button"
                 onClick={() => setUserMenuOpen(!userMenuOpen)}
-                className="user-pill flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-mono text-zinc-300 hover:border-primary/50 transition-all cursor-pointer select-none"
+                className="user-pill flex items-center gap-2 px-3 py-1.5 rounded-full text-[13px] text-[var(--ink-secondary)] hover:border-[var(--border-hover)] transition-all cursor-pointer select-none"
                 aria-expanded={userMenuOpen}
                 aria-haspopup="true"
               >
-                <div className="w-5 h-5 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-[10px]">
+                <div className="w-5 h-5 rounded-full bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--ink)] flex items-center justify-center font-bold text-[10px]">
                   {(currentUser.username || 'U')[0].toUpperCase()}
                 </div>
                 <span className="username-label max-w-48 truncate">
-                  <span className="hidden sm:inline text-zinc-400">user: </span>
-                  <strong className="font-dataset-name text-primary font-semibold">
+                  
+                  <strong className="text-[var(--ink)] font-semibold">
                     {currentUser.username || currentUser.email.split('@')[0]}
                   </strong>
                 </span>
-                <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 ${userMenuOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`w-3.5 h-3.5 text-[var(--muted)] transition-transform duration-150 ${userMenuOpen ? 'rotate-180' : ''}`} />
               </button>
 
               {/* User Dropdown Menu */}
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-brand-dark-surface border border-brand-dark-border shadow-2xl p-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 backdrop-blur-xl">
+                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-[var(--surface)] border border-[var(--border)] shadow-2xl p-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150 backdrop-blur-xl">
                   {/* Header info */}
-                  <div className="px-3 py-2 border-b border-brand-dark-border/40 mb-1">
-                    <p className="text-xs font-bold text-white truncate">{currentUser.fullName || currentUser.username}</p>
-                    <p className="text-[11px] font-mono text-zinc-400 truncate">{currentUser.email}</p>
+                  <div className="px-3 py-2 border-b border-[var(--border)] mb-1">
+                    <p className="text-xs font-bold text-[var(--ink)] truncate">{currentUser.fullName || currentUser.username}</p>
+                    <p className="text-[11px] font-mono text-[var(--muted)] truncate">{currentUser.email}</p>
                   </div>
 
                   {/* 1) Profile Details */}
@@ -184,9 +179,9 @@ export default function Layout({ children }) {
                     to="/profile"
                     id="menu-profile-details"
                     onClick={() => setUserMenuOpen(false)}
-                    className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-zinc-200 hover:text-white hover:bg-primary/10 rounded-xl transition-colors cursor-pointer"
+                    className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)] rounded-xl transition-colors cursor-pointer"
                   >
-                    <User className="w-4 h-4 text-primary" />
+                    <User className="w-4 h-4 text-[var(--accent)]" />
                     <span>Profile Details</span>
                   </Link>
 
@@ -212,19 +207,19 @@ export default function Layout({ children }) {
 
       {/* Logout Confirmation Modal Popup */}
       {showLogoutConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150">
-          <div className="bg-brand-dark-surface border border-brand-dark-border p-6 sm:p-7 rounded-3xl max-w-sm w-full shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-[var(--surface)] border border-[var(--border)] p-6 sm:p-7 rounded-2xl max-w-sm w-full shadow-2xl space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-400 flex items-center justify-center">
                 <LogOut className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-display font-bold text-base text-white">Confirm Logout</h3>
-                <p className="text-xs text-zinc-400">Are you sure you want to log out?</p>
+                <h3 className="font-display font-bold text-base text-[var(--ink)]">Confirm Logout</h3>
+                <p className="text-xs text-[var(--muted)]">Are you sure you want to log out?</p>
               </div>
             </div>
 
-            <p className="text-xs text-zinc-300 leading-relaxed bg-brand-dark-card/60 p-3 rounded-xl border border-brand-dark-border/40">
+            <p className="text-xs text-[var(--ink-secondary)] leading-relaxed bg-[var(--surface-subtle)] p-3 rounded-xl border border-[var(--border)]">
               Your active workspace session will be closed. Ongoing training jobs will continue on the cluster.
             </p>
 
@@ -233,7 +228,7 @@ export default function Layout({ children }) {
                 type="button"
                 id="cancel-logout-button"
                 onClick={() => setShowLogoutConfirm(false)}
-                className="btn-genesis-secondary px-4 py-2 text-xs font-bold cursor-pointer"
+                className="btn-taste-secondary px-4 py-2 text-xs font-semibold cursor-pointer h-9"
               >
                 Cancel
               </button>
@@ -244,7 +239,7 @@ export default function Layout({ children }) {
                   setShowLogoutConfirm(false);
                   try { await logout(); } finally { navigate('/login'); }
                 }}
-                className="px-4 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white font-bold text-xs transition-colors cursor-pointer shadow-lg shadow-red-600/20"
+                className="px-4 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white font-semibold text-xs transition-colors cursor-pointer shadow-lg shadow-red-600/20 h-9"
               >
                 Log Out
               </button>
@@ -253,65 +248,73 @@ export default function Layout({ children }) {
         </div>
       )}
 
+      {/* Main App Content Layout */}
       <div className="flex flex-1 relative">
-        {showSidebar && mobileMenuOpen && <button className="nav-scrim lg:hidden" aria-label="Close navigation backdrop" onClick={() => setMobileMenuOpen(false)} tabIndex={-1} />}
-        
+        {showSidebar && mobileMenuOpen && (
+          <button
+            className="fixed inset-0 z-30 bg-black/60 backdrop-blur-sm lg:hidden"
+            aria-label="Close navigation backdrop"
+            onClick={() => setMobileMenuOpen(false)}
+            tabIndex={-1}
+          />
+        )}
+
         {/* Sidebar Navigation */}
         {showSidebar && (
-          <aside id="workspace-navigation" ref={sidebarRef} role={mobileMenuOpen ? 'dialog' : undefined} aria-modal={mobileMenuOpen || undefined} aria-label="Workspace navigation" className={`glass-sidebar ${mobileMenuOpen ? 'is-open' : ''}
-            fixed inset-y-16 left-0 z-50 w-64 border border-brand-dark-border transform transition-transform duration-300 ease-in-out
-            lg:translate-x-0 lg:static
-            ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
-          `}>
-            <div className="flex flex-col h-full justify-between p-4 overflow-y-auto">
-              <nav className="space-y-1" aria-label="Project">
-                <button aria-label="Close navigation" onClick={() => setMobileMenuOpen(false)} className="glass-icon-button mb-3 ml-auto flex items-center justify-center lg:hidden text-zinc-400"><X className="w-5 h-5" /></button>
-                <div className="px-3 mb-2.5 text-[11px] font-mono tracking-widest text-brand-primary uppercase font-semibold">
-                  Command Center
-                </div>
-                {navLinks.map((link) => {
-                  const Icon = link.icon;
-                  const isActive = activePath === link.path;
-                  return (
-                    <Link
-                      key={link.path}
-                      to={link.path}
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={`
-                        glass-nav-link flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm transition-all group
-                        ${isActive
-                          ? 'bg-gradient-to-r from-brand-primary/20 to-brand-primary/5 text-white border-l-2 border-brand-primary font-semibold'
-                          : 'text-zinc-400 hover:bg-brand-primary/10 hover:text-white'}
-                      `}
-                    >
-                      <Icon className={`w-4 h-4 group-hover:scale-110 transition-transform ${isActive ? 'text-brand-primary' : 'text-zinc-500'}`} />
-                      <span>{link.name}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
-
-              <div className="mt-8 border-t border-brand-dark-border pt-4">
-                <div className="bg-brand-dark-surface p-3.5 rounded-2xl border border-brand-dark-border text-xs shadow-lg shadow-black/30">
-                  <div className="flex items-center gap-2 mb-1.5 text-brand-primary font-bold font-display">
-                    <Sparkles className="w-3.5 h-3.5 text-brand-primary" />
-                    <span>Gemini AI Engine</span>
-                  </div>
-                  <p className="text-zinc-400 leading-relaxed text-[11px]">
-                    Continuous audit telemetry and drift detection active.
-                  </p>
-                </div>
+          <aside
+            ref={sidebarRef}
+            id="workspace-navigation"
+            className={`w-64 border-r border-[var(--grid-line)] bg-[var(--bg)] flex flex-col justify-between fixed lg:sticky top-[64px] h-[calc(100vh-64px)] z-40 transition-transform duration-200 ${
+              mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+            }`}
+          >
+            <div className="overflow-y-auto">
+              <div className="px-4 pt-6 pb-4">
+                <p className="np-label">Project</p>
+                <p className="mt-2 font-display text-[20px] font-semibold uppercase tracking-[-0.03em] leading-[1.05] text-[var(--ink)] line-clamp-2" title={activeProject.name}>{activeProject.name || '—'}</p>
               </div>
+              {navLinks.map((link, index) => {
+                const isActive = activePath === link.path;
+                return (
+                  <Link
+                    key={link.path}
+                    to={link.path}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="side-link"
+                  >
+                    <span className="side-link__n">{String(index + 1).padStart(2, '0')}</span>
+                    <span>{link.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+
+            <div className="py-4 border-t border-[var(--grid-line)] px-4 min-w-0">
+              <p className="mt-0.5 flex items-center gap-1.5 text-[11px] font-mono text-[var(--muted)]">
+                <span className={`w-1.5 h-1.5 rounded-full ${activeProject.status === 'Training' ? 'bg-[var(--warning)] animate-pulse' : 'bg-[var(--success)]'}`}></span>
+                <span className="truncate">{activeProject.status || 'No status'}</span>
+              </p>
             </div>
           </aside>
         )}
 
-        {/* Main Content Area */}
-        <main id="main-content" ref={mainRef} tabIndex={-1} inert={mobileMenuOpen || undefined} className="glass-workspace flex-1 p-4 lg:p-7 overflow-y-auto w-full">
-          {error && <div role="alert" className="mb-4 p-3.5 rounded-2xl border border-red-500/30 bg-red-950/20 text-red-300 text-sm flex items-center justify-between">{error} <button onClick={clearError} className="underline text-red-200 ml-3 cursor-pointer">Dismiss</button></div>}
-          {loading && <p className="text-zinc-400 mb-3 text-sm">Loading projects...</p>}
-          {!loading && !activeProject.id && isWorkspacePath && activePath !== '/create-project' ? <Link to="/create-project" className="text-brand-primary underline font-medium">Create a project to get started.</Link> : children}
+        {/* Main Workspace Scroll Area */}
+        <main
+          ref={mainRef}
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 px-6 lg:px-10 py-8 lg:py-10 overflow-y-auto max-w-[1400px] mx-auto w-full"
+        >
+          {error && (
+            <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/25 text-red-300 text-xs font-mono flex items-center justify-between">
+              <span>{error}</span>
+              <button onClick={clearError} className="text-red-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+          {children}
         </main>
       </div>
     </div>

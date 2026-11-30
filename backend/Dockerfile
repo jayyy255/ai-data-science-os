@@ -1,7 +1,17 @@
+# kubectl for AIDSO_SANDBOX_BACKEND=kubernetes, verified against the published checksum.
+FROM debian:bookworm-slim AS kubectl
+ARG KUBECTL_VERSION=v1.34.2
+ARG TARGETARCH=amd64
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && curl -fsSLo /kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" \
+    && echo "$(curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl.sha256")  /kubectl" | sha256sum -c - \
+    && chmod 0755 /kubectl
+
 FROM python:3.11-slim
 
-# Trusted broker only. Execution containers never receive the Docker socket/client.
+# Trusted broker only. Execution containers never receive the Docker socket/client or cluster access.
 COPY --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=kubectl /kubectl /usr/local/bin/kubectl
 
 # Prevent python from writing pyc files and buffering stdout
 ENV PYTHONDONTWRITEBYTECODE=1

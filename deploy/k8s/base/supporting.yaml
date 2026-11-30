@@ -1,0 +1,97 @@
+# Redis (session and assistant cache) and the ClamAV upload scanner.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: aidso
+  labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: redis}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: redis}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: redis}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          ports: [{name: redis, containerPort: 6379}]
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          readinessProbe:
+            exec: {command: ["redis-cli", "ping"]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: aidso
+spec:
+  selector: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: redis}
+  ports: [{name: redis, port: 6379, targetPort: redis}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clamav
+  namespace: aidso
+  labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: clamav}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: clamav}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: clamav}
+    spec:
+      containers:
+        - name: clamav
+          image: clamav/clamav@sha256:6d87c712e3391e13c1ba6e05dfb074d4b1ddb5a6834b23bb9da990d2a4ef042a
+          ports: [{name: clamd, containerPort: 3310}]
+          volumeMounts:
+            - {name: signatures, mountPath: /var/lib/clamav}
+            - {name: config, mountPath: /etc/clamav/clamd.conf, subPath: clamd.conf}
+          resources:
+            requests: {cpu: 100m, memory: 1536Mi}
+            limits: {cpu: "1", memory: 3Gi}
+          startupProbe:   # the first signature download takes a few minutes
+            tcpSocket: {port: clamd}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            exec: {command: ["clamdscan", "--ping=1"]}
+            periodSeconds: 30
+            timeoutSeconds: 10
+      volumes:
+        - name: signatures
+          emptyDir: {}
+        - name: config
+          configMap: {name: clamav-config}
+---
+# No host port and no Ingress: the unauthenticated scanner is private to the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: clamav
+  namespace: aidso
+spec:
+  selector: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: clamav}
+  ports: [{name: clamd, port: 3310, targetPort: clamd}]
+---
+# Only the API may reach the scanner.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clamav-from-backend-only
+  namespace: aidso
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/component: clamav}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/component: backend}
+      ports: [{port: 3310}]

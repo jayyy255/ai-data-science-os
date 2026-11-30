@@ -48,3 +48,13 @@ tmp/
 E:\code\projects\ai-data-science-os\tmp
 .runtime/
 *.log
+
+# Generated design-skill check output (browser profiles, screenshots)
+.taste-skill/
+frontend/public/.taste-skill/
+
+# Kubernetes secrets (template: deploy/k8s/overlays/production/secrets.env.example)
+deploy/k8s/**/secrets.env
+
+# Session handoff notes
+handoff.md

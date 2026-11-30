@@ -1,0 +1,22 @@
+# TLS-terminating Ingress in front of the gateway. Adjust the class and host for your cluster.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: aidso
+  namespace: aidso
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 51m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [aidso.example.com]
+      secretName: aidso-tls
+  rules:
+    - host: aidso.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: gateway, port: {number: 80}}

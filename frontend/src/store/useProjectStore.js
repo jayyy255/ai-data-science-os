@@ -52,8 +52,9 @@ export const useProjectStore = create((set, get) => ({
     get().fetchProjectDetails(id).catch(() => {});
     get().fetchProjectJobs(id);
   },
-  getChatHistory: (id, name) => get().chatHistories[id] || [{ sender: 'ai', text: `Ask about ${name}'s dataset, preprocessing, or model results.` }],
   addChatMessage: (id, message) => set(state => ({ chatHistories: { ...state.chatHistories, [id]: [...(state.chatHistories[id] || []), message] } })),
+  updateChatMessage: (id, index, update) => set(state => ({ chatHistories: { ...state.chatHistories, [id]: (state.chatHistories[id] || []).map((message, i) => i === index ? update(message) : message) } })),
+  clearChatHistory: (id) => set(state => ({ chatHistories: { ...state.chatHistories, [id]: [] } })),
   fetchProjectJobs: async (id) => {
     if (!id) return;
     try {
@@ -128,11 +129,12 @@ export const useProjectStore = create((set, get) => ({
       return mapped;
     } catch (err) { set({ error: errorMessage(err) }); throw err; }
   },
-  createProject: async (name, targetVariable, description, file, problemType = 'auto') => {
+  // Creates the project; once the upload passes quarantine and validation the backend starts an agent run for the goal.
+  createProject: async (name, targetVariable, goal, file, problemType = 'auto') => {
     set({ error: '' });
     const form = new FormData();
     form.append('name', name.trim()); form.append('target_variable', targetVariable.trim());
-    form.append('description', description); form.append('problem_type', problemType);
+    form.append('goal', goal.trim()); form.append('problem_type', problemType);
     try {
       if (!file || !file.name.toLowerCase().endsWith('.csv') || file.size === 0 || file.size > 50 * 1024 * 1024) {
         throw new Error('Choose a non-empty CSV file up to 50MB.');
@@ -153,7 +155,7 @@ export const useProjectStore = create((set, get) => ({
       localStorage.setItem('aidso-active-project', project.id);
       set(state => ({ projects: [...state.projects, project], activeProjectId: project.id, error: '' }));
       await get().fetchProjectDetails(project.id);
-      return project.id;
+      return { id: project.id, agentRun: data.agent_run };
     } catch (err) { set({ error: errorMessage(err) }); throw err; }
   },
   applyOverride: async (id, feature, choice) => get().applyFeatureTransformation(id, feature, choice),
@@ -162,9 +164,13 @@ export const useProjectStore = create((set, get) => ({
     await get().fetchProjectDetails(id);
     return data;
   },
-  triggerTraining: async (id, method = 'Median') => {
+  triggerTraining: async (id, method = 'Median', models = null) => {
     try {
-      await api.post(`/projects/${id}/train`, null, { params: { imputation_method: method } });
+      // models=null trains the task's whole family; a list trains only those models.
+      await api.post(`/projects/${id}/train`, null, {
+        params: { imputation_method: method, ...(models?.length ? { models } : {}) },
+        paramsSerializer: { indexes: null },
+      });
       await get().fetchProjectDetails(id);
       await get().fetchProjectJobs(id);
     } catch (err) { set({ error: errorMessage(err) }); throw err; }

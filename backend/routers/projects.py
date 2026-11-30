@@ -16,6 +16,7 @@ from services.sandbox import run_operation, SandboxError
 from services.cache import RedisCacheService
 from services.security import get_current_user
 from services.uploads import reserve, owned_upload, stage, validate_upload, MAX_BYTES
+from services.model_search import family_names
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -138,6 +139,8 @@ async def create_project(
     target_variable: str = Form(...),
     description: str = Form(''),
     problem_type: str = Form('auto'),
+    goal: str = Form(''),
+    auto_agent: bool = Form(True),
     dataset_path: str = Form(None),
     file: UploadFile = File(None),
     current_user: User = Depends(get_current_user),
@@ -160,7 +163,7 @@ async def create_project(
         raise HTTPException(400, str(error))
 
     # Gemini AI Project Understanding Agent
-    understanding = await run_in_threadpool(gemini.understand_project, name, description, target_variable)
+    understanding = await run_in_threadpool(gemini.understand_project, name, description or goal, target_variable)
     understanding['problem_type'] = profile['problem_type']
     understanding['target_variable'] = target_variable
     understanding['recommended_metrics'] = ['rmse', 'mae', 'r2'] if profile['problem_type'] == 'regression' else ['f1_score', 'accuracy']
@@ -177,7 +180,7 @@ async def create_project(
         name=name,
         target_variable=target_variable,
         problem_type=understanding.get("problem_type", "classification"),
-        description=description,
+        description=description or goal,
         status="EDA Phase",
         dataset_path=s3_path,
         username=current_user.username,
@@ -213,12 +216,7 @@ async def create_project(
         numerical_count=profile["numerical_count"],
         categorical_count=profile["categorical_count"],
         quality_health_json=profile["quality_health"],
-        models_comparison_json={
-            'XGBoost': { 'status': 'Idle', 'metric': None },
-            'LightGBM': { 'status': 'Idle', 'metric': None },
-            'Random Forest': { 'status': 'Idle', 'metric': None },
-            'Neural Network': { 'status': 'Idle', 'metric': None },
-        },
+        models_comparison_json={name: {'status': 'Idle', 'metric': None} for name in family_names(profile['problem_type'])},
         status="EDA Phase"
     )
     db.add(db_card)
@@ -267,11 +265,24 @@ async def create_project(
     
     # Cache EDA profile in Redis Cache
     cache.set_cached_eda(project_id, profile)
-    
+
+    # The upload has passed quarantine and sandboxed validation: hand the project to the agent.
+    agent_run = None
+    if auto_agent and os.getenv('AIDSO_AUTO_AGENT', '1') != '0':
+        from services.agent.runner import RunConflict, serialize, start_run
+        stated = (goal or description or '').strip()
+        run_goal = f"Build the best model to predict {target_variable}." + (f" Project goal: {stated[:1500]}" if stated else '')
+        try:
+            agent_run = serialize(start_run(db, db_project, current_user, run_goal, 'auto'), detail=False)
+        except RunConflict:
+            agent_run = None
+        db.refresh(db_project)  # starting the run committed the session, which expired the project's attributes
+
     return {
         "project": db_project,
         "s3_path": s3_path,
-        "understanding": understanding
+        "understanding": understanding,
+        "agent_run": agent_run,
     }
 
 @router.get("")

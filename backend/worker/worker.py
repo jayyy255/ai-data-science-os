@@ -48,6 +48,7 @@ def main():
                 job_id = job.id
                 project_id = job.project_id
                 imputation_method = job.imputation_method or "Median"
+                requested_models = job.models_json
                 
                 print(f"Found queued job {job_id} for project {project_id}")
                 claimed = db.query(TrainingJob).filter(TrainingJob.id == job_id, TrainingJob.status == 'queued').update({'status': 'running', 'started_at': datetime.utcnow()}, synchronize_session=False)
@@ -82,7 +83,8 @@ def main():
                         project_id=project_id,
                         target=target,
                         problem_type=problem_type,
-                        imputation_method=imputation_method
+                        imputation_method=imputation_method,
+                        models=requested_models
                     )
                     
                     # Re-open session to save completed status
@@ -100,6 +102,9 @@ def main():
                         "hpo_trials": results["hpo_trials"],
                         "execution_log": results["execution_log"],
                         "model_selection": results["model_selection"],
+                        "model_family": results.get("model_family"),
+                        "imputation": results.get("imputation"),
+                        "environment": results.get("environment"),
                         "sandbox": results["sandbox"]
                     }
                     

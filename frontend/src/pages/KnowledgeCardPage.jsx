@@ -15,11 +15,11 @@ export default function KnowledgeCardPage() {
           <div className="flex items-center gap-3 mb-2">
             <span className="genesis-badge-mint">
               <span className="genesis-beacon"></span>
-              Living Model Dossier
+              Model summary
             </span>
           </div>
-          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Knowledge Card Dashboard</h1>
-          <p className="text-sm text-zinc-400">The centerpiece knowledge representation summarizing the model architecture, preparatives, and memory logs.</p>
+          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Knowledge card</h1>
+          <p className="text-sm text-zinc-400">A summary of the model, how its data was prepared and what the agent recorded.</p>
         </div>
 
         <div className="flex items-center gap-3">
@@ -44,14 +44,14 @@ export default function KnowledgeCardPage() {
                 <FileText className="w-5 h-5 text-brand-primary" />
                 <h3 className="font-semibold text-zinc-200 text-sm">Level 1: Executive Summary</h3>
               </div>
-              <span className="text-[10px] font-mono text-zinc-500 uppercase bg-zinc-800/80 px-2 py-0.5 rounded border border-brand-dark-border">
+              <span className="text-[13px] text-zinc-500 bg-zinc-800/80 px-2 py-0.5 rounded border border-brand-dark-border">
                 L1 CARD
               </span>
             </div>
 
             <div className="space-y-3.5 text-sm">
               <div className="bg-brand-dark-bg/60 p-3 rounded-xl border border-brand-dark-border/20">
-                <span className="text-[10px] text-zinc-500 font-mono uppercase">Target Outcome Goal</span>
+                <span className="text-[13px] text-zinc-500">Target Outcome Goal</span>
                 <p className="text-zinc-200 mt-1 leading-relaxed">
                   {project.description || `Predict ${project.targetVariable} using the uploaded dataset.`}
                 </p>
@@ -59,11 +59,11 @@ export default function KnowledgeCardPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="bg-brand-dark-bg/60 p-3 rounded-xl border border-brand-dark-border/20">
-                  <span className="text-[10px] text-zinc-500 font-mono uppercase">Champion Model</span>
+                  <span className="text-[13px] text-zinc-500">Champion Model</span>
                   <p className="text-sm font-bold text-brand-primary mt-1">{project.bestModel}</p>
                 </div>
                 <div className="bg-brand-dark-bg/60 p-3 rounded-xl border border-brand-dark-border/20">
-                  <span className="text-[10px] text-zinc-500 font-mono uppercase">{project.problemType === 'regression' ? 'Test MSE' : 'Test F1 (weighted)'}</span>
+                  <span className="text-[13px] text-zinc-500">{project.problemType === 'regression' ? 'Test MSE' : 'Test F1 (weighted)'}</span>
                   <p className="text-sm font-bold text-emerald-400 mt-1 font-mono">{(project.problemType === 'regression' ? project.bestMse : project.bestF1) ?? 'N/A'}</p>
                 </div>
               </div>
@@ -90,7 +90,7 @@ export default function KnowledgeCardPage() {
                 <Database className="w-5 h-5 text-brand-primary" />
                 <h3 className="font-semibold text-zinc-200 text-sm">Level 2: Technical Specs</h3>
               </div>
-              <span className="text-[10px] font-mono text-zinc-500 uppercase bg-zinc-800/80 px-2 py-0.5 rounded border border-brand-dark-border">
+              <span className="text-[13px] text-zinc-500 bg-zinc-800/80 px-2 py-0.5 rounded border border-brand-dark-border">
                 L2 CARD
               </span>
             </div>
@@ -98,11 +98,11 @@ export default function KnowledgeCardPage() {
             <div className="space-y-3.5 text-sm">
               <div className="grid grid-cols-2 gap-3 text-center">
                 <div className="bg-brand-dark-bg/60 p-2.5 rounded-xl border border-brand-dark-border/20">
-                  <span className="text-[9px] text-zinc-500 font-mono uppercase block">Dataset Rows</span>
+                  <span className="text-[13px] text-zinc-500 block">Dataset Rows</span>
                   <strong className="text-zinc-200 font-mono text-sm">{project.rowsCount?.toLocaleString()}</strong>
                 </div>
                 <div className="bg-brand-dark-bg/60 p-2.5 rounded-xl border border-brand-dark-border/20">
-                  <span className="text-[9px] text-zinc-500 font-mono uppercase block">Dataset Features</span>
+                  <span className="text-[13px] text-zinc-500 block">Dataset Features</span>
                   <strong className="text-zinc-200 font-mono text-sm">{project.columnsCount} columns</strong>
                 </div>
               </div>
@@ -123,7 +123,7 @@ export default function KnowledgeCardPage() {
               </div>
 
               <div className="bg-brand-dark-bg/60 p-3 rounded-xl border border-brand-dark-border/20 text-xs space-y-1">
-                <span className="text-[10px] text-zinc-500 font-mono uppercase">Top Predictor Features</span>
+                <span className="text-[13px] text-zinc-500">Top Predictor Features</span>
                 <p className="font-semibold text-brand-primary font-mono">
                   {project.topFeatures?.join(', ')}
                 </p>
@@ -144,7 +144,7 @@ export default function KnowledgeCardPage() {
                 <Sliders className="w-5 h-5 text-brand-primary" />
                 <h3 className="font-semibold text-zinc-200 text-sm">Level 3: AI & Memory Summary</h3>
               </div>
-              <span className="text-[10px] font-mono text-zinc-500 uppercase bg-zinc-800/80 px-2 py-0.5 rounded border border-brand-dark-border">
+              <span className="text-[13px] text-zinc-500 bg-zinc-800/80 px-2 py-0.5 rounded border border-brand-dark-border">
                 L3 CARD
               </span>
             </div>

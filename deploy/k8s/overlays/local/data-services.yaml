@@ -1,0 +1,101 @@
+# In-cluster PostgreSQL and MinIO for a local cluster (minikube, kind, Docker Desktop).
+# A production deployment uses a managed database and AWS S3 instead (see overlays/production).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: aidso
+  labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: postgres}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: postgres}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:15-alpine
+          ports: [{name: postgres, containerPort: 5432}]
+          env:
+            - {name: POSTGRES_USER, value: postgres}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: aidso-secrets, key: POSTGRES_PASSWORD}}
+            - {name: POSTGRES_DB, value: aidso}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "postgres", "-d", "aidso"]}
+            periodSeconds: 5
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: aidso
+spec:
+  selector: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: postgres}
+  ports: [{name: postgres, port: 5432, targetPort: postgres}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: minio
+  namespace: aidso
+  labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: minio}
+spec:
+  serviceName: minio
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: minio}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: minio}
+    spec:
+      containers:
+        - name: minio
+          # MinIO no longer publishes images on Docker Hub. This uses a copy already in the local
+          # Docker cache, loaded into the cluster (minikube image load minio/minio:latest).
+          image: minio/minio:latest
+          imagePullPolicy: IfNotPresent
+          args: ["server", "/data", "--console-address", ":9001"]
+          ports:
+            - {name: s3, containerPort: 9000}
+            - {name: console, containerPort: 9001}
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom: {secretKeyRef: {name: aidso-secrets, key: MINIO_ACCESS_KEY}}
+            - name: MINIO_ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: aidso-secrets, key: MINIO_SECRET_KEY}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            httpGet: {path: /minio/health/ready, port: s3}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: aidso
+spec:
+  selector: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: minio}
+  ports: [{name: s3, port: 9000, targetPort: s3}]

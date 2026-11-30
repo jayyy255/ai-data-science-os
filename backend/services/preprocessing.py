@@ -109,8 +109,15 @@ CHOICES = {
     'Impute Median', 'Impute Mean', 'One-Hot Encoding', 'Standard Scaling',
     'Keep Raw', 'Discretize Binning',
     'TF-IDF Vectorization', 'Text Feature Extraction',
-    'TF-IDF', 'Text Features'
+    'TF-IDF', 'Text Features',
+    'Power Transform',   # Yeo-Johnson: reduces skew, works with negative values
+    'Drop Feature',      # leave the column out of the model (empty, constant or identifier-like)
 }
+
+
+def _power():
+    from sklearn.preprocessing import PowerTransformer
+    return PowerTransformer(method='yeo-johnson', standardize=True)
 
 def is_text_column(series):
     if pd.api.types.is_numeric_dtype(series):
@@ -129,19 +136,24 @@ def is_text_column(series):
         return True
     return False
 
+def _to_number():
+    from sklearn.preprocessing import FunctionTransformer
+    return FunctionTransformer(pd.DataFrame.apply, kw_args={'func': pd.to_numeric, 'errors': 'coerce'}, feature_names_out='one-to-one')
+
+
 def build_preprocessor(frame, decisions=None, method='Median'):
     decisions = decisions or {}
     transforms = []
     # KNN must see multiple numeric features to find meaningful neighbors.
-    knn_columns = [column for column in frame.columns if pd.api.types.is_numeric_dtype(frame[column]) and decisions.get(column) not in {'Impute Mean', 'Impute Median'}] if method == 'KNN' else []
+    knn_columns = [column for column in frame.columns if pd.api.types.is_numeric_dtype(frame[column]) and decisions.get(column) not in {'Impute Mean', 'Impute Median', 'Drop Feature'}] if method == 'KNN' else []
     if knn_columns:
         after_imputation = []
         for index, column in enumerate(knn_columns):
             choice = decisions.get(column, 'Standard Scaling')
             if choice not in CHOICES: raise ValueError(f'Unsupported transformation: {choice}')
-            transform = StandardScaler() if choice == 'Standard Scaling' else KBinsDiscretizer(n_bins=4, encode='ordinal', strategy='quantile') if choice == 'Discretize Binning' else OneHotEncoder(handle_unknown='ignore', sparse_output=False, max_categories=32) if choice == 'One-Hot Encoding' else 'passthrough'
+            transform = StandardScaler() if choice == 'Standard Scaling' else _power() if choice == 'Power Transform' else KBinsDiscretizer(n_bins=4, encode='ordinal', strategy='quantile') if choice == 'Discretize Binning' else OneHotEncoder(handle_unknown='ignore', sparse_output=False, max_categories=32) if choice == 'One-Hot Encoding' else 'passthrough'
             after_imputation.append((f'column{index}', transform, [index]))
-        transforms.append(('numeric_knn', Pipeline([('impute', KNNImputerPreservingNames(n_neighbors=5, keep_empty_features=True)), ('transform', ColumnTransformer(after_imputation, verbose_feature_names_out=False))]), knn_columns))
+        transforms.append(('numeric_knn', Pipeline([('to_number', _to_number()), ('impute', KNNImputerPreservingNames(n_neighbors=5, keep_empty_features=True)), ('transform', ColumnTransformer(after_imputation, verbose_feature_names_out=False))]), knn_columns))
     for index, column in enumerate(frame.columns):
         if column in knn_columns: continue
         numeric = pd.api.types.is_numeric_dtype(frame[column])
@@ -150,6 +162,8 @@ def build_preprocessor(frame, decisions=None, method='Median'):
         choice = decisions.get(column, default_choice)
         if choice not in CHOICES:
             raise ValueError(f'Unsupported transformation: {choice}')
+        if choice == 'Drop Feature':
+            continue
         steps = []
         if choice in {'TF-IDF Vectorization', 'TF-IDF'}:
             steps.append(('tfidf', TextTfidfVectorizer(prefix=column, max_features=32)))
@@ -162,8 +176,10 @@ def build_preprocessor(frame, decisions=None, method='Median'):
             else:
                 strategy = 'mean' if choice == 'Impute Mean' else 'median' if choice == 'Impute Median' else 'mean' if method == 'Mean' else 'most_frequent' if method == 'Mode' else 'median'
                 imputer = SimpleImputer(strategy=strategy, keep_empty_features=True)
+            steps.append(('to_number', _to_number()))
             steps.append(('impute', imputer))
             if choice == 'Standard Scaling': steps.append(('scale', StandardScaler()))
+            if choice == 'Power Transform': steps.append(('power', _power()))
             if choice == 'Discretize Binning': steps.append(('bin', KBinsDiscretizer(n_bins=4, encode='ordinal', strategy='quantile')))
             if choice == 'One-Hot Encoding': steps.append(('encode', OneHotEncoder(handle_unknown='ignore', sparse_output=False, max_categories=32)))
         else:
@@ -174,10 +190,41 @@ def build_preprocessor(frame, decisions=None, method='Median'):
                 steps.append(('encode', OrdinalEncoder(handle_unknown='use_encoded_value', unknown_value=-1)))
                 if choice == 'Standard Scaling': steps.append(('scale', StandardScaler()))
         transforms.append((f'feature{index}', Pipeline(steps), [column]))
+    if not transforms:
+        raise ValueError('Every predictor is set to Drop Feature; keep at least one column')
     return ColumnTransformer(transforms, verbose_feature_names_out=False, sparse_threshold=0)
 
+# Placeholders that mean "no value" in exported spreadsheets (compared after stripping spaces, case-insensitive).
+MISSING_TOKENS = {'', '?', 'na', 'n/a', 'nan', 'null', 'none', '-', '--'}
+
+
+def coerce_numeric_text(frame):
+    """Convert text columns whose every real value is a number into numeric columns.
+
+    CSV exports often write a missing number as a blank space or "?" (Telco's TotalCharges,
+    Auto MPG's horsepower), which makes pandas read the whole column as text. Such a column
+    would otherwise be one-hot encoded or dropped as an identifier. Placeholders become NaN,
+    so the imputation chosen during training fills them. Columns with any real non-numeric
+    value are left alone.
+    """
+    frame = frame.copy()
+    for column in frame.columns:
+        series = frame[column]
+        if pd.api.types.is_numeric_dtype(series) or pd.api.types.is_bool_dtype(series):
+            continue
+        text = series.astype('string').str.strip()
+        text = text.mask(text.str.lower().isin(MISSING_TOKENS))
+        present = text.dropna()
+        if present.empty:
+            continue
+        numbers = pd.to_numeric(present, errors='coerce')
+        if numbers.notna().all():
+            frame[column] = pd.to_numeric(text, errors='coerce').astype(float)
+    return frame
+
+
 def clean_frame(frame):
-    frame = frame.copy().replace([np.inf, -np.inf], np.nan)
+    frame = coerce_numeric_text(frame.replace([np.inf, -np.inf], np.nan))
     for column in frame.select_dtypes(exclude=np.number):
         frame[column] = frame[column].map(lambda value: str(value) if pd.notna(value) else np.nan)
     return frame

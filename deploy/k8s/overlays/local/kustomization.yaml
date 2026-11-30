@@ -1,0 +1,58 @@
+# Local cluster: the whole stack, including PostgreSQL and MinIO, with development settings.
+#   kubectl apply -k deploy/k8s/overlays/local
+#   kubectl -n aidso port-forward svc/gateway 8081:80     # then open http://localhost:8081
+# Images are built locally and loaded into the cluster (see the README's Kubernetes section).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - data-services.yaml
+
+images:
+  - {name: aidso-backend, newTag: local}
+  - {name: aidso-frontend, newTag: local}
+
+# Development credentials only, matching docker-compose.yml. Never use these outside a local cluster.
+secretGenerator:
+  - name: aidso-secrets
+    namespace: aidso
+    options: {disableNameSuffixHash: true}
+    literals:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/aidso
+      - POSTGRES_PASSWORD=postgres
+      - MINIO_ACCESS_KEY=admin
+      - MINIO_SECRET_KEY=password123
+
+configMapGenerator:
+  # Adds a route for browser uploads: presigned POSTs to http://localhost:8081/aidso-runs go to MinIO.
+  - name: gateway-nginx
+    namespace: aidso
+    behavior: replace
+    files: [nginx.conf]
+
+patches:
+  - target: {kind: ConfigMap, name: aidso-config}
+    patch: |-
+      - {op: replace, path: /data/ENVIRONMENT, value: local}
+      - {op: replace, path: /data/AIDSO_MALWARE_SCANNER, value: development}
+      - {op: replace, path: /data/CORS_ORIGINS, value: "http://localhost:8081,http://127.0.0.1:8081"}
+      - {op: replace, path: /data/AIDSO_SANDBOX_IMAGE, value: "aidso-sandbox:local"}
+      - {op: replace, path: /data/AIDSO_SANDBOX_IMAGE_PULL_POLICY, value: Never}
+      - {op: add, path: /data/MINIO_ENDPOINT, value: "minio:9000"}
+      - {op: add, path: /data/MINIO_PUBLIC_ENDPOINT, value: "http://localhost:8081"}
+  # The ClamAV signature database needs ~2 GB of memory; the development scanner stands in locally.
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: clamav, namespace: aidso}
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata: {name: clamav, namespace: aidso}
+  - patch: |-
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: clamav-from-backend-only, namespace: aidso}

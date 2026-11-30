@@ -1,31 +1,33 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useProjectStore } from '../store/useProjectStore';
 import ThemeToggle from '../components/ThemeToggle';
-import { KeyRound, Mail, ShieldCheck, User, AlertCircle, CheckCircle, ArrowRight, Cpu, Zap, Activity } from 'lucide-react';
- 
+import { KeyRound, Mail, User, AlertCircle, CheckCircle, ArrowRight, Terminal } from 'lucide-react';
+
 export default function LoginPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const currentUser = useProjectStore((state) => state.currentUser);
   const login = useProjectStore((state) => state.login);
   const signup = useProjectStore((state) => state.signup);
   const forgotPassword = useProjectStore((state) => state.forgotPassword);
-  
+
   useEffect(() => {
     if (currentUser) {
       navigate('/');
     }
   }, [currentUser, navigate]);
 
-  const [isSignup, setIsSignup] = useState(false);
+  // "Start a project" on the landing page opens this page in sign-up mode.
+  const [isSignup, setIsSignup] = useState(searchParams.get('mode') === 'signup');
   const [isForgotPassword, setIsForgotPassword] = useState(false);
-  
+
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [identity, setIdentity] = useState('');
-  
+
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
@@ -93,177 +95,97 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="auth-shell min-h-screen text-zinc-100 flex font-body bg-brand-dark-bg relative overflow-hidden">
-      <div className="absolute top-5 right-5 z-30"><ThemeToggle /></div>
+    <div className="min-h-screen text-[var(--ink)] flex font-body bg-[var(--bg)] relative overflow-hidden">
+      <div className="absolute top-5 right-5 z-30">
+        <ThemeToggle />
+      </div>
 
-      {/* Ambient GenesisFX "Blurred" Glowing Spheres in Background */}
-      <div className="absolute -top-24 right-1/4 w-96 h-96 rounded-full ambient-glow-blur bg-gradient-to-br from-[#FF5B99] via-[#A855F7] to-[#6366F1] opacity-30 pointer-events-none"></div>
-      <div className="absolute -bottom-24 right-10 w-96 h-96 rounded-full ambient-glow-blur bg-gradient-to-tr from-[#6366F1] via-[#8283FD] to-[#5bb8fe] opacity-25 pointer-events-none"></div>
-
-      {/* Left Pane - Stitch + Nanobanana ML Hero Showcase */}
-      <div className="login-hero-pane hidden lg:flex w-1/2 relative items-center justify-center overflow-hidden p-12 border-r border-brand-dark-border">
-        {/* Full-bleed Nanobanana generated ML artwork */}
-        <div 
-          className="absolute inset-0 w-full h-full bg-cover bg-center transition-transform duration-700 hover:scale-105"
-          style={{ backgroundImage: "url('/aidso-hero.jpg')" }}
-        >
-          {/* Saturated gradient overlay for maximum readability and visual depth */}
-          <div className="absolute inset-0 bg-gradient-to-t from-brand-dark-bg via-brand-dark-bg/75 to-transparent"></div>
-          <div className="absolute inset-0 bg-violet-950/20 mix-blend-color"></div>
-        </div>
-
-        {/* Ambient aura glow */}
-        <div className="absolute top-1/4 left-1/4 w-[28rem] h-[28rem] bg-brand-primary/20 rounded-full blur-[120px] pointer-events-none"></div>
-
-        <div className="relative z-10 max-w-lg space-y-8">
-          {/* Logo badge */}
-          <div className="flex items-center gap-3">
-            <div className="glass-logo w-12 h-12 rounded-2xl flex items-center justify-center font-display font-black text-xl tracking-tight text-white shadow-[0_0_25px_rgba(139,92,246,0.5)]">
-              ADS
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-display font-extrabold text-2xl tracking-tight text-white">
-                  ADS
-                </span>
-                <span className="text-[10px] uppercase font-mono tracking-widest text-violet-300 font-bold px-2 py-0.5 rounded-full bg-brand-primary/15 border border-brand-primary/30">
-                  v4.19
-                </span>
-              </div>
-              <span className="text-xs text-violet-300 font-medium tracking-wide">Automated Data Science Platform</span>
-            </div>
-          </div>
-
-          <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-primary/15 border border-brand-primary/30 text-xs font-semibold text-violet-200 backdrop-blur-md">
-              <span className="genesis-beacon"></span>
-              <span>Autonomous AI Platform</span>
-            </div>
-
-            <h2 className="text-4xl sm:text-5xl font-display font-extrabold text-white leading-tight">
-              Turn Raw Data into <span className="bg-gradient-to-r from-violet-300 via-indigo-200 to-pink-400 bg-clip-text text-transparent">Explainable AI.</span>
-            </h2>
-
-            <p className="text-zinc-200 leading-relaxed text-sm backdrop-blur-sm bg-black/20 p-3 rounded-xl border border-white/5">
-              ADS is an automated, zero-trust workspace for modern data science. Profile distributions, engineer calculated transformations, run isolated Optuna HPO, and deploy containerized models with audited telemetry.
+      {/* Left pane: what the product does, in the landing page's palette and type */}
+      <div className="hidden lg:flex w-1/2 relative overflow-hidden text-white" style={{ background: 'var(--grad)' }}>
+        <div className="absolute -right-24 -bottom-24 w-[520px] h-[520px] rounded-full border border-white/20" aria-hidden="true" />
+        <div className="absolute -right-8 -bottom-8 w-[360px] h-[360px] rounded-full border border-white/25" aria-hidden="true" />
+        <div className="relative flex flex-col justify-between w-full p-12 xl:p-16 [--ink:#fff] [--ink-secondary:rgba(255,255,255,.88)] [--muted:rgba(255,255,255,.75)] [--border:rgba(255,255,255,.3)] [--accent:#fff]">
+          <a href="#/" className="inline-flex items-center gap-2.5 font-display text-xl text-[var(--ink)]">
+            <span className="grid grid-cols-2 gap-[3px]" aria-hidden="true">
+              <i className="w-[9px] h-[9px] rounded-full bg-[var(--accent)]"></i><i className="w-[9px] h-[9px] rounded-full bg-[var(--accent)]"></i>
+              <i className="w-[9px] h-[9px] rounded-full bg-[var(--accent)]"></i><i className="w-[9px] h-[9px] rounded-[2px] bg-[var(--accent)]"></i>
+            </span>
+            ADS
+          </a>
+          <div className="max-w-md">
+            <h2 className="display-lg">AutoML agent for <span className="font-serif italic normal-case font-normal">tabular data</span></h2>
+            <p className="mt-6 text-lg leading-8 text-[var(--ink-secondary)]">
+              Upload a CSV and name the column to predict. The agent prepares the features, tunes five models for the task in an isolated sandbox and registers the best one.
             </p>
           </div>
-
-          {/* Value Props / Stats Pill Grid */}
-          <div className="pt-2 grid grid-cols-2 gap-3.5 font-mono">
-            <div className="bg-brand-dark-surface/90 backdrop-blur-md p-4 rounded-2xl border border-brand-dark-border shadow-lg">
-              <div className="flex items-center gap-2 text-violet-300 text-xs font-bold mb-1">
-                <ShieldCheck className="w-4 h-4 text-brand-primary" />
-                <span>Isolated Sandbox</span>
-              </div>
-              <p className="text-xs text-zinc-300">Docker non-root execution</p>
-            </div>
-
-            <div className="bg-brand-dark-surface/90 backdrop-blur-md p-4 rounded-2xl border border-brand-dark-border shadow-lg">
-              <div className="flex items-center gap-2 text-violet-300 text-xs font-bold mb-1">
-                <Cpu className="w-4 h-4 text-brand-primary" />
-                <span>Multi-Model HPO</span>
-              </div>
-              <p className="text-xs text-zinc-300">Optuna validation search</p>
-            </div>
-
-            <div className="bg-brand-dark-surface/90 backdrop-blur-md p-4 rounded-2xl border border-brand-dark-border shadow-lg">
-              <div className="flex items-center gap-2 text-violet-300 text-xs font-bold mb-1">
-                <Zap className="w-4 h-4 text-brand-primary" />
-                <span>Live Serving</span>
-              </div>
-              <p className="text-xs text-zinc-300">Real-time REST endpoints</p>
-            </div>
-
-            <div className="bg-brand-dark-surface/90 backdrop-blur-md p-4 rounded-2xl border border-brand-dark-border shadow-lg">
-              <div className="flex items-center gap-2 text-violet-300 text-xs font-bold mb-1">
-                <Activity className="w-4 h-4 text-brand-primary" />
-                <span>Explainability</span>
-              </div>
-              <p className="text-xs text-zinc-300">SHAP & telemetry auditing</p>
-            </div>
-          </div>
+          <ol className="grid grid-cols-4 gap-4 border-t border-[var(--border)] pt-4 text-[13px] text-[var(--muted)]">
+            {['Upload a CSV', 'Agent prepares data', 'Five models tuned', 'Download the model'].map((step, index) => (
+              <li key={step}><span className="block font-mono text-[var(--ink)]">0{index + 1}</span>{step}</li>
+            ))}
+          </ol>
         </div>
       </div>
 
-      {/* Right Pane - Form Card */}
-      <div className="w-full lg:w-1/2 flex items-center justify-center px-4 py-16 sm:p-8 relative">
-        <div className="auth-panel w-full max-w-md space-y-6 p-6 sm:p-9 rounded-3xl border border-brand-dark-border shadow-[0_20px_60px_rgba(0,0,0,0.5)] backdrop-blur-xl">
-          {/* Top Form Header */}
-          <div className="space-y-2 text-center lg:text-left">
-            <h3 className="text-2xl sm:text-3xl font-display font-extrabold text-white tracking-tight">
-              {isForgotPassword 
-                ? 'Reset Password' 
-                : isSignup 
-                  ? 'Operator Registration' 
-                  : 'Operator Authentication'}
-            </h3>
-            <p className="text-xs sm:text-sm text-zinc-400">
+      {/* Right Pane - Minimalist Authentication Terminal */}
+      <div className="w-full lg:w-1/2 flex items-center justify-center p-6 sm:p-12 bg-[var(--bg)] relative overflow-hidden">
+        <div className="orb orb--a w-[420px] h-[420px] -left-24 top-10" aria-hidden="true" />
+        <div className="orb orb--b w-[320px] h-[320px] right-0 bottom-0" style={{ animationDelay: '-6s' }} aria-hidden="true" />
+        <div className="glass relative max-w-md w-full space-y-8 rounded-[28px] p-8 sm:p-10">
+          <div>
+            <a href="#/" className="lg:hidden inline-flex font-display text-2xl text-[var(--ink)] mb-8">ADS</a>
+            {!isForgotPassword && (
+              <div className="grid grid-cols-2 p-1 mb-8 rounded-full border border-[var(--border-hover)]" role="tablist" aria-label="Account">
+                {[[false, 'Sign in'], [true, 'Create account']].map(([signup, label]) => (
+                  <button key={label} type="button" role="tab" aria-selected={isSignup === signup} onClick={() => toggleMode(signup)}
+                    className={`h-10 rounded-full font-mono text-[12.5px] transition-colors ${isSignup === signup ? 'text-white shadow-[0_6px_20px_rgba(44,108,188,.35)]' : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'}`}
+                    style={isSignup === signup ? { background: 'var(--grad)' } : undefined}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <span className="eyebrow block mb-2">{isForgotPassword ? 'Account recovery' : isSignup ? 'New account' : 'Welcome back'}</span>
+            <h1 className="display-md">
+              {isForgotPassword ? 'Reset password' : isSignup ? 'Create account' : 'Sign in'}
+            </h1>
+            <p className="text-sm text-[var(--muted)] mt-3 font-normal">
               {isForgotPassword
-                ? 'Enter your registered email to receive reset instructions'
-                : isSignup 
-                  ? 'Register authorized credentials to initialize your workspace' 
-                  : 'Provide authorized credentials to access workspace instances'}
+                ? 'Enter your email and we will send reset instructions.'
+                : isSignup
+                ? 'Create an account to start your first project.'
+                : 'Open your projects, ask the agent and download your models.'}
             </p>
           </div>
 
-          {/* Mode Switcher Pills */}
-          {!isForgotPassword && (
-            <div className="flex rounded-full p-1 bg-brand-dark-card border border-brand-dark-border">
-              <button
-                type="button"
-                onClick={() => toggleMode(false)}
-                className={`flex-1 py-2 text-xs font-bold rounded-full transition-all cursor-pointer ${
-                  !isSignup 
-                    ? 'btn-genesis-primary text-white shadow-[0_0_15px_rgba(139,92,246,0.4)]' 
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleMode(true)}
-                className={`flex-1 py-2 text-xs font-bold rounded-full transition-all cursor-pointer ${
-                  isSignup 
-                    ? 'btn-genesis-primary text-white shadow-[0_0_15px_rgba(139,92,246,0.4)]' 
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
-          )}
-
-          {/* Feedback Messages */}
+          {/* Feedback Alerts */}
           {errorMsg && (
-            <div className="bg-red-500/10 border border-red-500/30 text-red-300 p-3.5 rounded-2xl text-xs flex gap-2.5 items-center">
-              <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
+            <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-400 text-xs font-mono flex items-center gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{errorMsg}</span>
             </div>
           )}
-
           {successMsg && (
-            <div className="bg-brand-primary/10 border border-brand-primary/30 text-violet-300 p-3.5 rounded-2xl text-xs flex gap-2.5 items-center">
-              <CheckCircle className="w-4 h-4 text-brand-primary flex-shrink-0" />
+            <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-mono flex items-center gap-2.5">
+              <CheckCircle className="w-4 h-4 shrink-0" />
               <span>{successMsg}</span>
             </div>
           )}
 
+          {/* Authentication Form */}
           {isForgotPassword ? (
-            /* Forgot Password Form */
             <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-zinc-300">Email Address</label>
+              <div>
+                <label className="block text-[13px] font-medium text-[var(--ink-secondary)] mb-1.5">
+                  Email Address
+                </label>
                 <div className="relative">
-                  <Mail className="absolute left-4 top-3.5 w-4 h-4 text-zinc-500" />
+                  <Mail className="absolute left-3.5 top-3 w-4 h-4 text-[var(--muted)]" />
                   <input
                     type="email"
-                    id="forgot-email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-brand-dark-surface border border-brand-dark-border focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 outline-none py-3 pl-11 pr-4 rounded-xl text-sm font-medium transition-all"
-                    placeholder="name@company.com"
+                    placeholder="you@company.com"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--ink)]"
                     required
                   />
                 </div>
@@ -271,149 +193,145 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                id="forgot-submit"
                 disabled={loading}
-                className="w-full btn-genesis-primary py-3 rounded-full text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                className="w-full btn-solid !h-11 text-sm"
               >
-                {loading ? 'Sending...' : 'Send Reset Instructions'}
+                {loading ? 'Processing...' : 'Send Reset Link'}
               </button>
 
-              <div className="text-center text-xs text-zinc-400 pt-2">
+              <div className="text-center pt-2">
                 <button
                   type="button"
-                  onClick={() => { setIsForgotPassword(false); setErrorMsg(''); setSuccessMsg(''); }}
-                  className="text-brand-primary font-bold hover:underline cursor-pointer"
+                  onClick={() => setIsForgotPassword(false)}
+                  className="text-xs text-[var(--muted)] hover:text-[var(--ink)]"
                 >
-                  Return to Sign In
+                  ← Back to sign in
                 </button>
               </div>
             </form>
           ) : (
-            /* Sign In / Sign Up Form */
             <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Full Name Field (Sign Up Only) */}
               {isSignup && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-300">Full Name</label>
-                  <div className="relative">
-                    <User className="absolute left-4 top-3.5 w-4 h-4 text-zinc-500" />
-                    <input
-                      type="text"
-                      id="signup-fullname"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      className="w-full bg-brand-dark-surface border border-brand-dark-border focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 outline-none py-3 pl-11 pr-4 rounded-xl text-sm font-medium transition-all"
-                      placeholder="Jane Doe"
-                      required={isSignup}
-                    />
+                <>
+                  <div>
+                    <label className="block text-[13px] font-medium text-[var(--ink-secondary)] mb-1.5">
+                      Full name
+                    </label>
+                    <div className="relative">
+                      <User className="absolute left-3.5 top-3 w-4 h-4 text-[var(--muted)]" />
+                      <input
+                        type="text"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Alex Morgan"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--ink)]"
+                        required
+                      />
+                    </div>
                   </div>
-                </div>
+
+                  <div>
+                    <label className="block text-[13px] font-medium text-[var(--ink-secondary)] mb-1.5">
+                      Username
+                    </label>
+                    <div className="relative">
+                      <Terminal className="absolute left-3.5 top-3 w-4 h-4 text-[var(--muted)]" />
+                      <input
+                        type="text"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="alex_morgan"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--ink)] font-mono"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[13px] font-medium text-[var(--ink-secondary)] mb-1.5">
+                      Email Address
+                    </label>
+                    <div className="relative">
+                      <Mail className="absolute left-3.5 top-3 w-4 h-4 text-[var(--muted)]" />
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="alex@company.com"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--ink)]"
+                        required
+                      />
+                    </div>
+                  </div>
+                </>
               )}
 
-              {/* Username Field (Sign Up Only) */}
-              {isSignup && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-300">Username</label>
-                  <div className="relative">
-                    <User className="absolute left-4 top-3.5 w-4 h-4 text-zinc-500" />
-                    <input
-                      type="text"
-                      id="signup-username"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      className="w-full bg-brand-dark-surface border border-brand-dark-border focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 outline-none py-3 pl-11 pr-4 rounded-xl text-sm font-medium transition-all"
-                      placeholder="datascientist"
-                      required={isSignup}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Identity (Username or Email) - Login Only */}
               {!isSignup && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-300">Username or Email</label>
+                <div>
+                  <label className="block text-[13px] font-medium text-[var(--ink-secondary)] mb-1.5">
+                    Username or Email
+                  </label>
                   <div className="relative">
-                    <Mail className="absolute left-4 top-3.5 w-4 h-4 text-zinc-500" />
+                    <User className="absolute left-3.5 top-3 w-4 h-4 text-[var(--muted)]" />
                     <input
                       type="text"
                       id="login-identity"
                       value={identity}
                       onChange={(e) => setIdentity(e.target.value)}
-                      className="w-full bg-brand-dark-surface border border-brand-dark-border focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 outline-none py-3 pl-11 pr-4 rounded-xl text-sm font-medium transition-all"
-                      placeholder="username or email"
-                      required={!isSignup}
+                      placeholder="dummy_user"
+                      className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--ink)]"
+                      required
                     />
                   </div>
                 </div>
               )}
 
-              {/* Email Address - Sign Up Only */}
-              {isSignup && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-zinc-300">Email Address</label>
-                  <div className="relative">
-                    <Mail className="absolute left-4 top-3.5 w-4 h-4 text-zinc-500" />
-                    <input
-                      type="email"
-                      id="signup-email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full bg-brand-dark-surface border border-brand-dark-border focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 outline-none py-3 pl-11 pr-4 rounded-xl text-sm font-medium transition-all"
-                      placeholder="user@company.com"
-                      required={isSignup}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Password Field */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-zinc-300">Password</label>
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[13px] font-medium text-[var(--ink-secondary)]">
+                    Password
+                  </label>
                   {!isSignup && (
                     <button
                       type="button"
-                      onClick={() => { setIsForgotPassword(true); setErrorMsg(''); setSuccessMsg(''); }}
-                      className="text-xs text-brand-primary hover:underline cursor-pointer"
+                      onClick={() => setIsForgotPassword(true)}
+                      className="text-[11px] text-[var(--muted)] hover:text-[var(--ink)]"
                     >
                       Forgot password?
                     </button>
                   )}
                 </div>
                 <div className="relative">
-                  <KeyRound className="absolute left-4 top-3.5 w-4 h-4 text-zinc-500" />
+                  <KeyRound className="absolute left-3.5 top-3 w-4 h-4 text-[var(--muted)]" />
                   <input
                     type="password"
                     id="login-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full bg-brand-dark-surface border border-brand-dark-border focus:border-brand-primary focus:ring-2 focus:ring-brand-primary/20 outline-none py-3 pl-11 pr-4 rounded-xl text-sm font-medium transition-all"
                     placeholder="••••••••••••"
+                    className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-sm text-[var(--ink)] font-mono"
                     required
                   />
                 </div>
               </div>
 
-              {/* Submit CTA Button */}
               <button
                 type="submit"
                 id="login-submit"
                 disabled={loading}
-                className="w-full btn-genesis-primary py-3 rounded-full text-sm font-bold flex items-center justify-center gap-2 mt-2 disabled:opacity-60 cursor-pointer"
+                className="w-full btn-solid !h-11 text-sm"
               >
-                {loading ? 'Authenticating...' : isSignup ? 'Launch Workspace →' : 'Launch Workspace →'}
+                <span>{loading ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
           )}
 
-          {/* Demo account helper pill */}
-          <div className="pt-2 text-center">
-            <span className="text-[11px] text-zinc-400 font-mono">
-              Local Demo: <strong className="text-violet-300">dummy_user</strong> / <strong className="text-violet-300">password123</strong>
-            </span>
-          </div>
+          {isForgotPassword && (
+            <div className="pt-4 border-t border-[var(--border)] text-xs">
+              <button type="button" onClick={() => toggleMode(false)} className="text-[var(--ink)] font-semibold hover:underline cursor-pointer">← Back to sign in</button>
+            </div>
+          )}
         </div>
       </div>
     </div>

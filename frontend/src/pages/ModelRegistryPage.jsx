@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useProjectStore } from '../store/useProjectStore';
 import api, { downloadFile, errorMessage } from '../api';
+import RegisteredVersions from '../components/RegisteredVersions';
 import {
   Key,
   Copy,
@@ -299,7 +300,7 @@ console.log(data);`;
       {/* Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Model Registry & Serving</h1>
+          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Model registry</h1>
           <p className="text-sm text-zinc-400">
             Compare trained pipelines, promote champion models, and manage live REST inference endpoints.
           </p>
@@ -350,6 +351,7 @@ console.log(data);`;
       {/* TAB 1: MODEL REGISTRY & LEADERBOARD */}
       {activeTab === 'registry' && (
         <div className="space-y-6 animate-fade-in">
+          <RegisteredVersions project={project} />
           <label className="block text-sm text-zinc-300">
             Reason for changing champion (optional)
             <input
@@ -374,7 +376,7 @@ console.log(data);`;
             {models.length ? (
               <table className="w-full min-w-[720px] text-left text-sm [&_th]:px-3 [&_td]:px-3 [&_th]:whitespace-nowrap [&_td]:whitespace-nowrap">
                 <thead>
-                  <tr className="border-b border-brand-dark-border text-zinc-400 font-mono text-xs uppercase">
+                  <tr className="border-b border-brand-dark-border text-zinc-400 text-[13px]">
                     <th className="py-3">Algorithm</th>
                     <th>Status</th>
                     <th>{project.problemType === 'classification' ? 'Test F1 (weighted)' : 'Test MSE'}</th>
@@ -388,7 +390,7 @@ console.log(data);`;
                       <td className="py-4 font-semibold font-mono flex items-center gap-2">
                         <span>{name}</span>
                         {project.bestModel === name && (
-                          <span className="text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                          <span className="text-[13px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded-full font-bold">
                             Champion
                           </span>
                         )}
@@ -452,7 +454,7 @@ console.log(data);`;
             <div className="bg-brand-dark-surface border border-brand-dark-border rounded-xl p-5 space-y-4">
               <div className="flex items-center gap-2">
                 <Server className="w-5 h-5 text-brand-primary" />
-                <h3 className="text-sm font-bold text-zinc-200 uppercase font-mono">Inference Service Status</h3>
+                <h3 className="text-sm font-bold text-zinc-200">Inference Service Status</h3>
               </div>
 
               {hasChampion ? (
@@ -501,11 +503,11 @@ console.log(data);`;
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Download className="w-5 h-5 text-brand-primary" />
-                    <h3 className="text-sm font-bold text-zinc-200 uppercase font-mono">
+                    <h3 className="text-sm font-bold text-zinc-200">
                       Standalone Docker Serving Package
                     </h3>
                   </div>
-                  <span className="text-[10px] font-mono bg-violet-500/20 text-brand-primary border border-violet-500/30 px-2 py-0.5 rounded-full font-bold">
+                  <span className="text-[10px] font-mono bg-sky-500/20 text-brand-primary border border-sky-500/30 px-2 py-0.5 rounded-full font-bold">
                     FastAPI + Docker
                   </span>
                 </div>
@@ -659,11 +661,7 @@ console.log(data);`;
                           {k.last_used_at ? new Date(k.last_used_at).toLocaleDateString() : 'Never'}
                         </td>
                         <td className="p-3">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono ${
-                            k.revoked
-                              ? 'bg-red-500/10 text-red-400 border border-red-500/20'
-                              : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                          }`}>
+                          <span className={`px-2 py-0.5 rounded text-[13px] font-bold ${ k.revoked ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' }`}>
                             {k.revoked ? 'Revoked' : 'Active'}
                           </span>
                         </td>
@@ -705,7 +703,7 @@ console.log(data);`;
 
               {/* Endpoint URL Pill */}
               <div className="flex items-center gap-2 bg-brand-dark-bg border border-brand-dark-border px-3 py-1.5 rounded-xl">
-                <span className="text-[10px] font-bold font-mono uppercase bg-emerald-500/15 text-emerald-400 px-1.5 py-0.5 rounded">
+                <span className="text-[13px] font-bold bg-emerald-500/15 text-emerald-400 px-1.5 py-0.5 rounded">
                   POST
                 </span>
                 <span className="text-xs font-mono text-zinc-300 truncate max-w-xs">{endpointUrl}</span>

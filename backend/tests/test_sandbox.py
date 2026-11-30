@@ -4,9 +4,11 @@ import hmac
 import json
 import os
 import subprocess
+import time
 import unittest
 from unittest.mock import patch
-from services.sandbox import SandboxError, docker_command, docker_environment, run_operation
+from services.sandbox import (SandboxError, client_environment, docker_command, docker_environment, execution_command,
+                              kubernetes_namespace, revoke_command, run_operation)
 
 
 class SandboxProtocolTests(unittest.TestCase):
@@ -64,6 +66,122 @@ class SandboxProtocolTests(unittest.TestCase):
         with patch('services.sandbox.subprocess.Popen', side_effect=FileNotFoundError):
             with self.assertRaises(SandboxError):
                 run_operation('probe')
+
+
+class KubernetesBackendTests(unittest.TestCase):
+    ENV = {'AIDSO_SANDBOX_BACKEND': 'kubernetes', 'AIDSO_SANDBOX_NAMESPACE': 'aidso',
+           'AIDSO_SANDBOX_IMAGE': 'registry.example/aidso-sandbox:1', 'AIDSO_SANDBOX_MEMORY_MB': '1024',
+           'AIDSO_SANDBOX_CPUS': '0.5'}
+
+    def test_pod_has_the_same_boundaries_as_the_container(self):
+        with patch.dict(os.environ, self.ENV):
+            command = execution_command('aidso-job-test', 120)
+        self.assertEqual(command[:4], ['kubectl', '--namespace=aidso', 'run', 'aidso-job-test'])
+        for flag in ('--restart=Never', '--attach', '--stdin', '--override-type=merge',
+                     '--image=registry.example/aidso-sandbox:1',
+                     '--labels=app.kubernetes.io/name=aidso,app.kubernetes.io/component=sandbox-job'):
+            self.assertIn(flag, command)
+        self.assertNotIn('--rm', command)  # its "pod deleted" notice would corrupt the response stream
+        pod = json.loads(next(arg for arg in command if arg.startswith('--overrides='))[len('--overrides='):])
+        spec = pod['spec']
+        self.assertEqual(pod['metadata']['labels'], {'app.kubernetes.io/name': 'aidso', 'app.kubernetes.io/component': 'sandbox-job'})
+        self.assertFalse(spec['automountServiceAccountToken'])
+        self.assertFalse(spec['enableServiceLinks'])
+        self.assertFalse(spec['hostNetwork'] or spec['hostPID'] or spec['hostIPC'])
+        self.assertEqual(spec['restartPolicy'], 'Never')
+        self.assertEqual(spec['activeDeadlineSeconds'], 120 + 90)
+        self.assertEqual(spec['securityContext']['runAsUser'], 65532)
+        self.assertTrue(spec['securityContext']['runAsNonRoot'])
+        [container] = spec['containers']
+        self.assertTrue(container['stdin'] and container['stdinOnce'])
+        self.assertFalse(container['tty'])
+        context = container['securityContext']
+        self.assertTrue(context['readOnlyRootFilesystem'])
+        self.assertFalse(context['allowPrivilegeEscalation'] or context['privileged'])
+        self.assertEqual(context['capabilities'], {'drop': ['ALL']})
+        self.assertEqual(container['resources']['limits'], container['resources']['requests'])
+        self.assertEqual(container['resources']['limits']['memory'], '1024Mi')
+        self.assertEqual(container['resources']['limits']['cpu'], '0.5')
+        self.assertEqual({volume['name']: volume['emptyDir']['medium'] for volume in spec['volumes']}, {'work': 'Memory', 'tmp': 'Memory'})
+        self.assertNotIn('hostPath', json.dumps(spec))
+        self.assertNotIn('runtimeClassName', spec)
+        names = {item['name'] for item in container['env']}
+        for secret in ('DATABASE_URL', 'AWS_SECRET_ACCESS_KEY', 'GEMINI_API_KEY'):
+            self.assertNotIn(secret, names)
+
+    def test_kubectl_inherits_only_cluster_access(self):
+        with patch.dict(os.environ, {**self.ENV, 'KUBERNETES_SERVICE_HOST': '10.0.0.1', 'KUBERNETES_SERVICE_PORT': '443',
+                                     'DATABASE_URL': 'test-secret', 'AWS_SECRET_ACCESS_KEY': 'test-secret', 'GEMINI_API_KEY': 'test-secret'}):
+            env = client_environment()
+        self.assertEqual(env['KUBERNETES_SERVICE_HOST'], '10.0.0.1')
+        for secret in ('DATABASE_URL', 'AWS_SECRET_ACCESS_KEY', 'GEMINI_API_KEY'):
+            self.assertNotIn(secret, env)
+
+    def test_revocation_runtime_class_and_invalid_settings(self):
+        with patch.dict(os.environ, {**self.ENV, 'AIDSO_SANDBOX_RUNTIME_CLASS': 'gvisor'}):
+            self.assertEqual(revoke_command('aidso-job-x')[:5], ['kubectl', '--namespace=aidso', 'delete', 'pod', 'aidso-job-x'])
+            command = execution_command('aidso-job-x', 60)
+            self.assertIn('"runtimeClassName":"gvisor"', command[-1])
+        for override in ({'AIDSO_SANDBOX_NAMESPACE': 'Bad_Namespace'}, {'AIDSO_SANDBOX_IMAGE_PULL_POLICY': 'Sometimes'},
+                         {'AIDSO_SANDBOX_POD_START_TIMEOUT': '1'}, {'AIDSO_SANDBOX_BACKEND': 'podman'}):
+            with patch.dict(os.environ, {**self.ENV, **override}), self.assertRaises(SandboxError):
+                execution_command('aidso-job-x', 60)
+
+    def test_credential_window_covers_pod_scheduling(self):
+        seen = {}
+        def execute(command, raw, name, timeout):
+            request = json.loads(raw)
+            seen['expires_in'] = request['body']['expires_at'] - time.time()
+            seen['command'] = command
+            response = {'job_id': request['body']['job_id'], 'request_digest': request['request_digest'], 'ok': True, 'result': {}, 'artifacts': {}}
+            response['signature'] = hmac.new(request['credential'].encode(), json.dumps(response, sort_keys=True, separators=(',', ':')).encode(), hashlib.sha256).hexdigest()
+            return json.dumps(response).encode(), b''
+        with patch.dict(os.environ, {**self.ENV, 'AIDSO_SANDBOX_TIMEOUT': '30'}), patch('services.sandbox._execute', side_effect=execute):
+            _, _, audit = run_operation('probe', with_audit=True)
+        self.assertEqual(audit['backend'], 'kubernetes')
+        self.assertEqual(seen['command'][0], 'kubectl')
+        self.assertGreater(seen['expires_in'], 30 + 80)
+
+
+@unittest.skipUnless(os.getenv('AIDSO_TEST_KUBERNETES') == '1', 'Set AIDSO_TEST_KUBERNETES=1 (with kubectl pointed at a cluster that has deploy/k8s applied) to run real pod tests')
+class KubernetesSandboxTests(unittest.TestCase):
+    """Runs the same isolation probe as DockerSandboxTests, but in a pod on a real cluster."""
+    def setUp(self):
+        self.env = patch.dict(os.environ, {'AIDSO_SANDBOX_BACKEND': 'kubernetes',
+                                           'AIDSO_SANDBOX_NAMESPACE': os.getenv('AIDSO_SANDBOX_NAMESPACE', 'aidso'),
+                                           'AWS_SECRET_ACCESS_KEY': 'must-not-leak', 'DATABASE_URL': 'must-not-leak'})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def test_pod_isolation_probe(self):
+        result = run_operation('probe')
+        self.assertEqual(result['uid'], 65532)
+        self.assertTrue(result['network_blocked'])
+        self.assertTrue(result['read_only_root'])
+        self.assertNotIn('AWS_SECRET_ACCESS_KEY', result['environment_keys'])
+        self.assertNotIn('DATABASE_URL', result['environment_keys'])
+        # The kubelet always injects the API server's address (KUBERNETES_SERVICE_HOST); the pod has
+        # no token to use it and no network to reach it.
+        self.assertIn('NoNewPrivs:\t1', result['status'])
+        self.assertIn('CapEff:\t0000000000000000', result['status'])
+
+    def test_timeout_removes_the_pod(self):
+        names = []
+        original = execution_command
+        def capture(name, timeout):
+            names.append(name)
+            return original(name, timeout)
+        with patch('services.sandbox.execution_command', side_effect=capture), patch.dict(os.environ, {'AIDSO_SANDBOX_TIMEOUT': '1', 'AIDSO_SANDBOX_POD_START_TIMEOUT': '5'}):
+            with self.assertRaisesRegex(SandboxError, 'time limit'):
+                run_operation('probe', {'sleep_seconds': 10})  # the probe caps its sleep at 10 s
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            found = subprocess.run(['kubectl', f'--namespace={kubernetes_namespace()}', 'get', 'pod', names[0], '--ignore-not-found', '-o', 'name'],
+                                   capture_output=True, text=True)
+            if not found.stdout.strip():
+                break
+            time.sleep(1)
+        self.assertEqual(found.stdout.strip(), '')
 
 
 @unittest.skipUnless(os.getenv('AIDSO_TEST_DOCKER') == '1', 'Set AIDSO_TEST_DOCKER=1 to run real container security tests')

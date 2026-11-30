@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useProjectStore } from '../store/useProjectStore';
-import { RefreshCw, Layers, Play, Sparkles } from 'lucide-react';
+import api, { errorMessage } from '../api';
+import { Check, RefreshCw, Layers, Play, Sparkles } from 'lucide-react';
 
 export default function TrainingPage() {
   const { getActiveProject, triggerTraining, fetchProjectDetails, fetchProjectJobs, projectJobs } = useProjectStore();
@@ -9,12 +10,29 @@ export default function TrainingPage() {
   const [activeTab, setActiveTab] = useState('pipeline');
   const [selectedImputation, setSelectedImputation] = useState('KNN');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [lineup, setLineup] = useState([]);
+  const [selectedModels, setSelectedModels] = useState([]);
+  const [lineupError, setLineupError] = useState('');
 
   const isTraining = project.status === 'Training' || isSubmitting;
 
   useEffect(() => {
     fetchProjectJobs(project.id);
   }, [project.id, fetchProjectJobs]);
+
+  // Each task has its own model family; fetch the lineup for this project's task.
+  useEffect(() => {
+    if (!project.id) return;
+    let current = true;
+    api.get(`/projects/${project.id}/models`)
+      .then(({ data }) => { if (current) { setLineup(data.models); setSelectedModels(data.models.map(model => model.name)); setLineupError(''); } })
+      .catch(err => { if (current) setLineupError(errorMessage(err)); });
+    return () => { current = false; };
+  }, [project.id, project.problemType]);
+
+  const toggleModel = (name) => setSelectedModels(current => (
+    current.includes(name) ? current.filter(item => item !== name) : lineup.map(model => model.name).filter(item => item === name || current.includes(item))
+  ));
 
   useEffect(() => {
     if (project.status === 'Training') {
@@ -29,7 +47,8 @@ export default function TrainingPage() {
   const handleStartTraining = async () => {
     setIsSubmitting(true);
     try {
-      await triggerTraining(project.id, selectedImputation);
+      const subset = selectedModels.length && selectedModels.length < lineup.length ? selectedModels : null;
+      await triggerTraining(project.id, selectedImputation, subset);
     } catch (e) {
       alert(e.response?.data?.detail || e.message);
     } finally {
@@ -37,13 +56,12 @@ export default function TrainingPage() {
     }
   };
 
-  // Get dynamic model comparison status from DB, or default fallbacks
-  const models = project.modelsComparison || {
-    'XGBoost': { status: 'Idle', metric: null },
-    'LightGBM': { status: 'Idle', metric: null },
-    'Random Forest': { status: 'Idle', metric: null },
-    'Neural Network': { status: 'Idle', metric: null },
-  };
+  // Model comparison from the latest run; before any run, the task's lineup.
+  const models = project.modelsComparison && Object.keys(project.modelsComparison).length
+    ? project.modelsComparison
+    : Object.fromEntries(lineup.map(model => [model.name, { status: 'Idle', metric: null }]));
+  const scored = Object.values(models).map(item => item.metric).filter(value => typeof value === 'number' && value > 0);
+  const bestScore = scored.length ? (project.problemType === 'classification' ? Math.max(...scored) : Math.min(...scored)) : null;
 
   const getMetricLabel = () => {
     return project.problemType === 'classification' ? 'Test F1 (weighted)' : 'Test MSE';
@@ -62,17 +80,17 @@ export default function TrainingPage() {
           <div className="flex items-center gap-3 mb-2">
             <span className="genesis-badge-mint">
               <span className="genesis-beacon"></span>
-              Autonomous Model Engine
+              Five models per task
             </span>
           </div>
-          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Model Training & HPO</h1>
-          <p className="text-sm text-zinc-400">Asynchronous database queue training pipeline and Optuna HPO optimization.</p>
+          <h1 className="text-3xl font-display font-bold text-white tracking-tight">Training</h1>
+          <p className="text-sm text-zinc-400">Training runs queue in the sandbox; each task gets five models tuned with Optuna search.</p>
         </div>
 
         {!isTraining ? (
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex flex-col text-right">
-              <span className="text-[10px] text-zinc-500 font-mono font-bold uppercase">Training Dataset</span>
+              <span className="text-[13px] text-zinc-500 font-bold">Training Dataset</span>
               <select
                 value={selectedImputation}
                 onChange={(e) => setSelectedImputation(e.target.value)}
@@ -87,6 +105,7 @@ export default function TrainingPage() {
 
             <button
               onClick={handleStartTraining}
+              disabled={!selectedModels.length}
               className="btn-genesis-primary flex items-center gap-2 px-6 py-2.5 text-xs font-bold transition-all cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
@@ -101,6 +120,50 @@ export default function TrainingPage() {
         )}
       </div>
 
+      {/* Task-specific model lineup */}
+      {lineup.length > 0 && (
+        <section className="bg-brand-dark-surface border border-brand-dark-border rounded-xl p-5" aria-labelledby="lineup-heading">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 id="lineup-heading" className="text-sm font-semibold text-zinc-200">
+              {project.problemType === 'regression' ? 'Regression' : 'Classification'} model family
+            </h3>
+            <p className="text-xs text-zinc-500">
+              {isTraining ? 'Training in progress' : `${selectedModels.length} of ${lineup.length} selected · click a model to leave it out`}
+            </p>
+          </div>
+          <p className="mt-1 text-xs text-zinc-400 leading-5">
+            {project.problemType === 'regression'
+              ? 'Chosen for regression: a regularised linear baseline plus tree ensembles. When the target has outliers, robust losses join the search.'
+              : 'Chosen for classification: probabilistic classifiers that support class weighting. When the target is imbalanced, weighting joins the search.'}
+          </p>
+          <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2">
+            {lineup.map(model => {
+              const selected = selectedModels.includes(model.name);
+              return (
+                <li key={model.name}>
+                  <button
+                    type="button"
+                    aria-pressed={selected}
+                    disabled={isTraining}
+                    title={model.strength}
+                    onClick={() => toggleModel(model.name)}
+                    className={`lineup-model ${selected ? 'is-selected' : ''}`}
+                  >
+                    <span className="lineup-check" aria-hidden="true">{selected && <Check className="w-3 h-3" />}</span>
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-semibold text-zinc-200">{model.name}</span>
+                      <span className="block text-[11px] leading-4 text-zinc-500">{model.summary}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {!selectedModels.length && <p className="mt-3 text-xs text-[var(--danger)]">Select at least one model to train.</p>}
+        </section>
+      )}
+      {lineupError && <p className="text-xs text-[var(--danger)]">{lineupError}</p>}
+
       {/* Real-time Progress Bar */}
       {isTraining && (
         <div className="bg-brand-dark-surface border border-brand-dark-border rounded-xl p-5 space-y-3">
@@ -114,7 +177,7 @@ export default function TrainingPage() {
 
           <div className="w-full bg-brand-dark-bg h-2.5 rounded-full overflow-hidden border border-brand-dark-border/40">
             <div
-              className="bg-brand-primary h-full transition-all duration-500 shadow-[0_0_12px_rgba(139,92,246,0.6)]"
+              className="bg-brand-primary h-full transition-all duration-500 shadow-[0_0_12px_rgba(79, 151, 220,0.6)]"
               style={{ width: `${Math.max(5, progressPercent)}%` }}
             ></div>
           </div>
@@ -151,7 +214,7 @@ export default function TrainingPage() {
                   <span className="w-6 h-6 rounded-full bg-brand-primary/10 border border-brand-primary/30 text-brand-primary text-xs font-mono font-bold flex items-center justify-center">
                     {index + 1}
                   </span>
-                  <span className="text-[10px] font-mono text-zinc-500 uppercase">Phase {index + 1}</span>
+                  <span className="text-[13px] text-zinc-500">Phase {index + 1}</span>
                 </div>
                 <p className="text-sm font-semibold text-zinc-200">{stage}</p>
               </div>
@@ -166,7 +229,7 @@ export default function TrainingPage() {
             </h3>
 
             {/* Model Comparison Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
               {Object.keys(models).map((modelName) => {
                 const modelData = models[modelName];
                 const isModelTraining = modelData.status === 'Training';
@@ -174,7 +237,7 @@ export default function TrainingPage() {
 
                 return (
                   <div key={modelName} className="bg-brand-dark-bg/60 border border-brand-dark-border rounded-xl p-4 space-y-2 relative overflow-hidden">
-                    <span className="text-[10px] font-mono text-zinc-500 uppercase block">{modelName}</span>
+                    <span className="text-[13px] text-zinc-500 block">{modelName}</span>
 
                     <div className="flex items-center justify-between mt-1">
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
@@ -209,7 +272,7 @@ export default function TrainingPage() {
 
             {/* Metric Comparison Graph Visualisation */}
             <div className="pt-4 border-t border-brand-dark-border/40 space-y-3">
-              <h4 className="text-xs font-mono uppercase text-zinc-500">Benchmark Graph View</h4>
+              <h4 className="text-[13px] text-zinc-500">Benchmark Graph View</h4>
               <div className="space-y-2.5">
                 {Object.keys(models).map((modelName) => {
                   const modelData = models[modelName];
@@ -217,14 +280,13 @@ export default function TrainingPage() {
 
                   // Compute bar width percentage
                   // Standardize: if metric is classification (F1, max=1.0) we map directly. If loss (MSE, smaller is better), we map inverse.
+                  // Bars are relative to the best model: F1 as a share of the best, MSE as best / this.
                   let pct = 0;
-                  if (hasMetric) {
-                    if (project.problemType === 'classification') {
-                      pct = modelData.metric * 100;
-                    } else {
-                      // Regressor: smaller is better, let's normalize against max or arbitrary threshold
-                      pct = Math.max(10, 100 - (modelData.metric / 100));
-                    }
+                  if (hasMetric && bestScore) {
+                    pct = project.problemType === 'classification'
+                      ? (modelData.metric / bestScore) * 100
+                      : (bestScore / modelData.metric) * 100;
+                    pct = Math.max(4, Math.min(100, pct));
                   }
 
                   return (
@@ -323,7 +385,7 @@ export default function TrainingPage() {
           {projectJobs[project.id] && projectJobs[project.id].length > 0 ? (
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b border-brand-dark-border text-zinc-500 uppercase font-mono">
+                <tr className="border-b border-brand-dark-border text-zinc-500 text-[13px]">
                   <th className="py-2.5 px-3">Job ID</th>
                   <th className="py-2.5 px-3">Model Type / Configuration</th>
                   <th className="py-2.5 px-3">Imputation</th>
