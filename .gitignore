@@ -58,3 +58,6 @@ deploy/k8s/**/secrets.env
 
 # Session handoff notes
 handoff.md
+
+# Personal documents
+Claude outputs/*.docx
