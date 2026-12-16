@@ -1,6 +1,7 @@
 import io
 import re
 
+from services.storage.errors import StorageObjectMissing
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -51,8 +52,9 @@ def download_version(project_id: str, version: int, current_user: User = Depends
         raise HTTPException(status_code=404, detail='Model version not found')
     try:
         content = get_storage_provider().download_file(record.artifact_path)
-    except Exception:
+    except StorageObjectMissing:
         raise HTTPException(status_code=404, detail='The model file for this version is missing from storage')
+    # StorageUnavailable (503) and IntegrityFailure (409) propagate: "missing" would mislead when storage is down.
     filename = re.sub(r'[^a-zA-Z0-9_\-.]', '', f"{project.name.replace(' ', '_')}_v{record.version}_{record.model_name.replace(' ', '_')}.pkl")
     return StreamingResponse(io.BytesIO(content), media_type='application/octet-stream',
                              headers={'content-disposition': f'attachment; filename={filename}'})

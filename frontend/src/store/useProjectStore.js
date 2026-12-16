@@ -1,6 +1,22 @@
 import { create } from 'zustand';
 import api, { errorMessage } from '../api';
 
+// Object storage answers a rejected upload with S3 XML; show what it means, never the XML (it names the bucket).
+const STORAGE_ERRORS = {
+  EntityTooLarge: 'The file is larger than 50 MB.',
+  EntityTooSmall: 'The file is empty.',
+  AccessDenied: 'The upload link was refused or has expired. Start the upload again.',
+  RequestExpired: 'The upload link expired. Start the upload again.',
+  ExpiredToken: 'The upload link expired. Start the upload again.',
+  SignatureDoesNotMatch: 'The upload link was refused. Start the upload again.',
+};
+function storageUploadError(status, body) {
+  const code = /<Code>([^<]+)<\/Code>/.exec(body || '')?.[1];
+  if (code && STORAGE_ERRORS[code]) return STORAGE_ERRORS[code];
+  if (status >= 500) return 'File storage is unavailable right now. Try again in a moment.';
+  return 'The dataset upload was rejected. Check the file and try again.';
+}
+
 const emptyProject = {
   id: '', name: '', targetVariable: '', problemType: '', status: '', description: '',
   bestModel: 'None', bestF1: null, bestAccuracy: null, bestMse: null,
@@ -130,7 +146,8 @@ export const useProjectStore = create((set, get) => ({
     } catch (err) { set({ error: errorMessage(err) }); throw err; }
   },
   // Creates the project; once the upload passes quarantine and validation the backend starts an agent run for the goal.
-  createProject: async (name, targetVariable, goal, file, problemType = 'auto') => {
+  // onStage(index) follows the server's real progress: 0 upload, 1 validation, 2 profiling, 3 agent.
+  createProject: async (name, targetVariable, goal, file, problemType = 'auto', onStage = () => {}) => {
     set({ error: '' });
     const form = new FormData();
     form.append('name', name.trim()); form.append('target_variable', targetVariable.trim());
@@ -146,11 +163,27 @@ export const useProjectStore = create((set, get) => ({
       if (upload.url.startsWith('/api/')) {
         await api.post(upload.url.slice(4), uploadForm);
       } else {
-        const response = await fetch(upload.url, { method: 'POST', body: uploadForm });
-        if (!response.ok) throw new Error('Dataset upload failed. Please try again.');
+        const response = await fetch(upload.url, { method: 'POST', body: uploadForm }).catch(() => null);
+        if (!response) throw new Error('File storage could not be reached. Check your connection and try again.');
+        if (!response.ok) throw new Error(storageUploadError(response.status, await response.text().catch(() => '')));
       }
       form.append('dataset_path', upload.s3_path);
-      const { data } = await api.post('/projects', form);
+      onStage(1);
+      // Validation runs in a sandbox pod and can outlast a gateway timeout, so the server answers 202 and we poll.
+      const { data: started } = await api.post('/projects', form, { headers: { Prefer: 'respond-async' } });
+      const STAGE_INDEX = { validating: 1, profiling: 2, saving: 2, agent: 3 };
+      let creation = started;
+      for (let wait = 800; creation.status === 'queued' || creation.status === 'running'; wait = Math.min(wait * 1.25, 3000)) {
+        if (creation.stage in STAGE_INDEX) onStage(STAGE_INDEX[creation.stage]);
+        await new Promise(resolve => setTimeout(resolve, wait));
+        ({ data: creation } = await api.get(`/projects/creations/${started.id}`));
+      }
+      if (creation.status === 'failed') {
+        throw new Error(creation.error || 'The project could not be created. Try again.');
+      }
+      onStage(3);
+      const { data: details } = await api.get(`/projects/${creation.project_id}`);
+      const data = { project: details.project, agent_run: creation.agent_run };
       const project = mapProject(data.project);
       localStorage.setItem('aidso-active-project', project.id);
       set(state => ({ projects: [...state.projects, project], activeProjectId: project.id, error: '' }));

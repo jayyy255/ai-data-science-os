@@ -1,0 +1,64 @@
+# KEDA polls the queue every 5 seconds and creates one Kubernetes Job per queued training job
+# (minus worker pods already starting), never more than 50 running at once. Each pod runs
+# `worker.py --once`: it claims a job with the same atomic compare-and-set as the always-on worker,
+# trains it in a sandbox pod, and exits. Nothing runs while the queue is empty.
+apiVersion: keda.sh/v1alpha1
+kind: ScaledJob
+metadata:
+  name: worker
+  namespace: aidso
+  labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: worker}
+spec:
+  pollingInterval: 5
+  maxReplicaCount: 50
+  successfulJobsHistoryLimit: 5
+  failedJobsHistoryLimit: 10
+  scalingStrategy:
+    strategy: default   # new jobs = queued jobs - worker jobs not yet running
+  jobTargetRef:
+    parallelism: 1
+    completions: 1
+    backoffLimit: 0
+    activeDeadlineSeconds: 1800      # training timeout (900 s) plus sandbox start and saving results
+    ttlSecondsAfterFinished: 600
+    template:
+      metadata:
+        labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: worker}
+      spec:
+        serviceAccountName: aidso-broker
+        restartPolicy: Never
+        containers:
+          - name: worker
+            image: aidso-backend
+            command: ["python", "worker/worker.py", "--once"]
+            envFrom:
+              - configMapRef: {name: aidso-config}
+              - secretRef: {name: aidso-secrets}
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: ["ALL"]}
+            resources:
+              requests: {cpu: 100m, memory: 384Mi}
+              limits: {cpu: "1", memory: 1Gi}
+  triggers:
+    - type: postgresql
+      metadata:
+        query: "SELECT COUNT(*) FROM training_jobs WHERE status = 'queued'"
+        targetQueryValue: "1"
+        activationTargetQueryValue: "0"
+      authenticationRef:
+        name: worker-queue-database
+---
+# The trigger reads the queue with the application's DATABASE_URL from the aidso-secrets Secret.
+# KEDA runs in its own namespace: the URL's host must be fully qualified (postgres.aidso.svc.cluster.local)
+# or external, not a bare in-namespace service name.
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: worker-queue-database
+  namespace: aidso
+spec:
+  secretTargetRef:
+    - parameter: connection
+      name: aidso-secrets
+      key: DATABASE_URL

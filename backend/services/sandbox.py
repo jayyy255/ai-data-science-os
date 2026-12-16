@@ -159,12 +159,21 @@ def kubernetes_pod(timeout):
     runtime_class = os.getenv('AIDSO_SANDBOX_RUNTIME_CLASS', '').strip()
     if runtime_class:  # e.g. gvisor or kata, for a stronger boundary than the shared node kernel
         spec['runtimeClassName'] = runtime_class
-    return {'apiVersion': 'v1', 'kind': 'Pod', 'metadata': {'labels': dict(SANDBOX_LABELS)}, 'spec': spec}
+    return {'apiVersion': 'v1', 'kind': 'Pod', 'metadata': {'labels': pod_labels()}, 'spec': spec}
+
+
+def pod_labels():
+    """SANDBOX_LABELS, plus the training job id when a worker runs one, so the job reaper can remove pods a dead worker left."""
+    labels = dict(SANDBOX_LABELS)
+    job = os.getenv('AIDSO_SANDBOX_JOB_LABEL', '')
+    if job.isdigit():
+        labels['aidso.dev/training-job'] = job
+    return labels
 
 
 def kubernetes_command(name, timeout):
     image = _limits()[0]
-    labels = ','.join(f'{key}={value}' for key, value in SANDBOX_LABELS.items())
+    labels = ','.join(f'{key}={value}' for key, value in pod_labels().items())
     return ['kubectl', f'--namespace={kubernetes_namespace()}', 'run', name, f'--image={image}',
             '--restart=Never', '--attach', '--stdin', '--quiet', f'--labels={labels}',
             f'--pod-running-timeout={pod_start_timeout()}s', '--override-type=merge',
@@ -235,8 +244,8 @@ def _execute(command, request, name, timeout):
         if exceeded.is_set():
             raise SandboxError('Sandbox exceeded its output/log limit')
         if process.returncode:
-            # Do not expose host details, credentials, or raw library logs to clients.
-            raise SandboxError('Sandbox failed to start or exceeded its resource limits. Check the execution host and sandbox image.')
+            # Do not expose host details, credentials, or raw library logs to clients: name the cause only.
+            raise SandboxError(failure_cause(process.returncode, bytes(buffers[1]), name))
         return bytes(buffers[0]), bytes(buffers[1])
     finally:
         # A killed CLI does not kill its container or pod: always explicitly revoke the execution.
@@ -252,6 +261,39 @@ def _execute(command, request, name, timeout):
             thread.join(timeout=2)
         for stream in (process.stdin, process.stdout, process.stderr):
             stream.close()
+
+
+# What the CLI prints when a pod cannot run, mapped to a cause an operator can act on.
+FAILURE_CAUSES = (
+    (('errimageneverpull', 'errimagepull', 'imagepullbackoff', 'invalidimagename', 'no such image', 'unable to find image'),
+     'The sandbox image is not available on the node. Build or pull the sandbox image (AIDSO_SANDBOX_IMAGE) and retry.'),
+    (('forbidden', 'cannot create resource', 'permission denied', 'unauthorized'),
+     'The service is not allowed to start sandbox pods. Check the sandbox Role and RoleBinding.'),
+    (('insufficient memory', 'insufficient cpu', 'unschedulable', "didn't match", 'timed out waiting for the condition', 'pod-running-timeout'),
+     'No node had room to start the sandbox in time (not enough free memory or CPU). Lower AIDSO_SANDBOX_MEMORY_MB or add capacity.'),
+    (('oomkilled', 'out of memory', 'exit code 137', 'exit status 137'),
+     'The computation ran out of memory inside the sandbox. Use a smaller dataset or raise AIDSO_SANDBOX_MEMORY_MB.'),
+    (('deadlineexceeded', 'deadline exceeded'),
+     'The sandbox reached its time limit before finishing.'),
+    (('not found', 'was deleted', 'terminated', 'connection reset', 'error from server'),
+     'The sandbox pod stopped before it answered (it was deleted, evicted or its node failed). Retry the operation.'),
+)
+
+
+# Exceptions raised by bad files rather than by the platform: reported as 400, not 503.
+INPUT_ERRORS = ('ValueError', 'TypeError', 'KeyError', 'ParserError', 'EmptyDataError', 'UnicodeDecodeError', 'UnicodeError', 'DtypeWarning')
+
+
+def failure_cause(returncode, stderr, name=''):
+    """A specific, safe reason for a failed execution. The raw CLI output stays in the server log."""
+    text = stderr.decode('utf-8', errors='replace').lower()
+    if returncode in (137, -9) and 'oomkilled' not in text:
+        text += ' exit code 137'
+    print(f'Sandbox execution {name} failed with exit code {returncode}: {redact(text)[-600:]}')
+    for needles, cause in FAILURE_CAUSES:
+        if any(needle in text for needle in needles):
+            return cause
+    return 'The sandbox failed to start or stopped unexpectedly. Check the sandbox image and the execution host.'
 
 
 def run_operation(operation, payload=None, files=None, with_audit=False):
@@ -300,17 +342,22 @@ def _run_operation(operation, payload=None, files=None, with_audit=False):
             raise ValueError('Sandbox credential expired')
     except (ValueError, KeyError, TypeError) as error:
         raise SandboxError('Sandbox returned an invalid or expired response') from error
+    # Every execution proves from the inside that it had no network; anything else is refused.
+    if response.get('network_blocked') is not True:
+        print(f'SECURITY: sandbox execution {job_id} ({operation}) could reach the network or did not check; its result was discarded.')
+        raise SandboxError('Sandbox isolation check failed: the sandbox could reach the network, so the computation was refused. '
+                           'Check that the sandbox NetworkPolicy exists and the cluster enforces it.')
     # Credential lives only for this invocation and is never persisted or returned.
     safe_log = redact(logs.decode('utf-8', errors='replace').replace(credential, '[REDACTED]'))[-12000:]
     credential = None
     audit = {'execution_id': job_id, 'operation': operation, 'backend': backend(),
              'duration_seconds': round(time.monotonic() - started, 3), 'credential_revoked': True,
-             'credential_expires_at': expires_at, 'network': 'none', 'read_only_root': True,
+             'credential_expires_at': expires_at, 'network': 'none (checked inside the sandbox)', 'read_only_root': True,
              'memory_mb': int(os.getenv('AIDSO_SANDBOX_MEMORY_MB', '1536')),
              'cpus': float(os.getenv('AIDSO_SANDBOX_CPUS', '1')),
              'log_tail': safe_log}
     if not response.get('ok'):
-        if response.get('error_type') in ('ValueError', 'TypeError', 'KeyError'):
+        if response.get('error_type') in INPUT_ERRORS:
             error = ValueError(redact(response.get('error', 'Invalid input'))[:1000])
         else:
             error = SandboxError('Isolated computation failed: ' + redact(response.get('error', 'Execution failed'))[:1000])

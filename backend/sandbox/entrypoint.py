@@ -11,6 +11,10 @@ import tempfile
 import time
 
 
+class IsolationError(Exception):
+    pass
+
+
 def main():
     wire = sys.stdout
     request = json.loads(sys.stdin.buffer.read(150 * 1024 * 1024))
@@ -21,6 +25,11 @@ def main():
     try:
         if digest != request['request_digest'] or time.time() >= body['expires_at']:
             raise ValueError('Invalid or expired job credential')
+        # Refuse to touch the data if this sandbox can reach a network (missing or unenforced policy).
+        from sandbox.isolation import network_blocked
+        response['network_blocked'] = network_blocked()
+        if not response['network_blocked']:
+            raise IsolationError('The sandbox can reach the network, so it refused to run. Restore the sandbox network policy.')
         resource.setrlimit(resource.RLIMIT_FSIZE, (128 * 1024 * 1024, 128 * 1024 * 1024))
         # No mounts, services, database URL, cloud credentials, or code supplied by users.
         with tempfile.TemporaryDirectory(prefix='job-', dir='/work') as workspace:

@@ -1,4 +1,6 @@
 """Shared, train-fitted preprocessing for inference and transformation previews."""
+import io
+
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, TransformerMixin
@@ -113,6 +115,23 @@ CHOICES = {
     'Power Transform',   # Yeo-Johnson: reduces skew, works with negative values
     'Drop Feature',      # leave the column out of the model (empty, constant or identifier-like)
 }
+
+
+CSV_ENCODINGS = ('utf-8-sig', 'cp1252', 'latin-1')
+
+
+def read_csv_bytes(data, **options):
+    """Read CSV bytes as UTF-8 (with or without a BOM), then Windows-1252, then Latin-1.
+
+    Excel on Windows saves "CSV" in the local code page, so a UTF-8-only reader rejects many real
+    files. Latin-1 maps every byte, so the last attempt always decodes.
+    """
+    for encoding in CSV_ENCODINGS:
+        try:
+            return pd.read_csv(io.BytesIO(data), encoding=encoding, **options)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError('The file is not readable text in UTF-8, Windows-1252 or Latin-1.')
 
 
 def _power():

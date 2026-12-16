@@ -7,7 +7,7 @@ import pandas as pd
 from sklearn.pipeline import Pipeline
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import f1_score, accuracy_score, mean_squared_error
-from services.preprocessing import build_preprocessor, clean_frame
+from services.preprocessing import build_preprocessor, clean_frame, read_csv_bytes
 from pipeline.kafka_worker import EncodedClassifier
 import optuna
 
@@ -34,7 +34,7 @@ def train(data, config, storage):
         event = {'event': 'candidate_progress', 'models': {name: dict(value) for name, value in comparison.items()}}
         events.append(event)
         print(json.dumps(event), flush=True)
-    frame = clean_frame(pd.read_csv(io.BytesIO(data)))
+    frame = clean_frame(read_csv_bytes(data))
     if target not in frame: raise ValueError(f'Target column {target} is missing')
     frame = frame.dropna(subset=[target])
     if len(frame) < 12: raise ValueError('Training requires at least 12 rows with non-missing targets')

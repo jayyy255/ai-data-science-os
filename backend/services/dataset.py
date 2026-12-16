@@ -2,7 +2,7 @@ import io
 import pandas as pd
 import numpy as np
 
-from services.preprocessing import is_text_column
+from services.preprocessing import is_text_column, read_csv_bytes
 
 class DatasetService:
     @staticmethod
@@ -28,7 +28,7 @@ class DatasetService:
         """
         try:
             from services.preprocessing import coerce_numeric_text
-            df = coerce_numeric_text(pd.read_csv(io.BytesIO(file_bytes)).replace([np.inf, -np.inf], np.nan))
+            df = coerce_numeric_text(read_csv_bytes(file_bytes).replace([np.inf, -np.inf], np.nan))
             if df.empty: raise ValueError('Dataset must contain at least one data row')
             if target_variable not in df.columns: raise ValueError(f"Target column '{target_variable}' is not present in the CSV")
             if df[target_variable].dropna().nunique() < 2: raise ValueError('Target must contain at least two distinct non-missing values')

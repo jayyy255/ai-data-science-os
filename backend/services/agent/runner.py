@@ -15,11 +15,13 @@ drives the same loop.
 """
 import json
 import operator
+import os
 import re
+import socket
 import threading
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, TypedDict
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
@@ -27,7 +29,10 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
 import database.connection as connection
-from database.models import AgentRun, Project, User
+from sqlalchemy import or_
+
+from database.models import AgentEffect, AgentRun, Project, User
+from services.agent.checkpoint import DatabaseCheckpointer, StaleOwner
 from services.agent.actions import ACTIONS
 from services.agent.graph import (MAX_TOOL_PAYLOAD, _as_langchain, _call, _mentioned, default_llm, message_text)
 from services.agent.tools import CHOICES, IMPUTATION_METHODS, TOOLS, _cell, _number, build_context, execute_tool, recommend_plan, select_tools
@@ -39,6 +44,13 @@ APPROVAL_TIMEOUT_SECONDS = 30 * 60
 ACTIVE = ('queued', 'running', 'waiting_approval')
 RUN_TOOLS = tuple(tool for tool in TOOLS if tool.kind != 'proposal') + ACTIONS
 RUN_BY_NAME = {tool.name: tool for tool in RUN_TOOLS}
+# A run is driven by whichever API process holds its lease. The holder renews it every third of
+# LEASE_SECONDS; when a process dies the lease expires and another process resumes the run from its
+# last checkpoint. A run interrupted more than MAX_RESUMES times is failed instead of looping.
+LEASE_SECONDS = int(os.getenv('AIDSO_AGENT_LEASE_SECONDS', '30'))
+MAX_RESUMES = 3
+NEW_RUN_GRACE_SECONDS = 60
+HOST = f'{socket.gethostname()}:{os.getpid()}'
 
 RUN_PROMPT = """You are an autonomous data-science agent working on one AIDSO project. You are not a chatbot: you pursue the GOAL by acting, in a loop of inspect -> act -> verify, until it is achieved or blocked.
 
@@ -82,17 +94,84 @@ class RunConflict(Exception):
     pass
 
 
+class LeaseLost(Exception):
+    """Another process took over this run; this one must stop without writing anything."""
+
+
+class Lease:
+    """Keeps a run's lease alive from a background thread while the run executes."""
+
+    def __init__(self, run_id, owner):
+        self.run_id, self.owner = run_id, owner
+        self.lost = threading.Event()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._renew, name=f'agent-lease-{run_id[:8]}', daemon=True)
+
+    def start(self):
+        self._thread.start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+
+    def renew_once(self):
+        with connection.SessionLocal() as db:
+            count = (db.query(AgentRun).filter(AgentRun.id == self.run_id, AgentRun.owner == self.owner)
+                     .update({'lease_until': datetime.utcnow() + timedelta(seconds=LEASE_SECONDS)}, synchronize_session=False))
+            db.commit()
+        if not count:
+            self.lost.set()
+        return bool(count)
+
+    def _renew(self):
+        while not self._stop.wait(max(LEASE_SECONDS / 3, 0.2)):
+            try:
+                if not self.renew_once():
+                    print(f'Agent run {self.run_id[:8]}: lease taken over by another process; stopping here')
+                    return
+            except Exception as error:   # the database blinked; try again next tick, the lease has slack
+                print(f'Agent run {self.run_id[:8]}: lease renewal failed: {type(error).__name__}')
+
+
+def claim(run_id):
+    """Take the run's lease if nobody holds a live one. Returns (owner, resuming) or None."""
+    now = datetime.utcnow()
+    owner = f'{HOST}:{uuid.uuid4().hex[:6]}'
+    with connection.SessionLocal() as db:
+        run = db.get(AgentRun, run_id)
+        if not run or run.status not in ACTIVE or (run.lease_until and run.lease_until >= now):
+            return None
+        resuming = run.owner is not None or run.status != 'queued'
+        previous = AgentRun.owner == run.owner if run.owner else AgentRun.owner.is_(None)
+        count = (db.query(AgentRun)
+                 .filter(AgentRun.id == run_id, AgentRun.status.in_(ACTIVE), previous,
+                         or_(AgentRun.lease_until.is_(None), AgentRun.lease_until < now))
+                 .update({'owner': owner, 'lease_until': now + timedelta(seconds=LEASE_SECONDS),
+                          'resumes': (run.resumes or 0) + (1 if resuming else 0)}, synchronize_session=False))
+        db.commit()
+    return (owner, resuming) if count else None
+
+
 # --------------------------------------------------------------------------
 # Persistence: every step is written as it happens so the UI can follow a run
 # --------------------------------------------------------------------------
-PUBLIC_STEP = ('tool', 'title', 'category', 'kind', 'args', 'status', 'headline', 'markdown', 'duration_ms', 'thought', 'turn', 'note')
+PUBLIC_STEP = ('tool', 'title', 'category', 'kind', 'args', 'status', 'headline', 'markdown', 'duration_ms', 'thought', 'turn', 'note', 'call_id')
 
 
 class Recorder:
-    def __init__(self, run_id):
-        self.run_id = run_id
+    def __init__(self, run_id, lease=None):
+        self.run_id, self.lease = run_id, lease
+
+    def lost(self):
+        return bool(self.lease and self.lease.lost.is_set())
+
+    def guard(self):
+        if self.lost():
+            raise LeaseLost(self.run_id)
 
     def _edit(self, change):
+        if self.lost():
+            return   # the run belongs to another process now
         with connection.SessionLocal() as db:
             run = db.get(AgentRun, self.run_id)
             if run:
@@ -108,8 +187,15 @@ class Recorder:
 
         def change(run):
             steps = list(run.steps_json or [])
-            steps.append({key: step.get(key) for key in PUBLIC_STEP})
-            box['index'], run.steps_json = len(steps) - 1, steps
+            public = {key: step.get(key) for key in PUBLIC_STEP}
+            # A resumed run replays the interrupted turn; its steps keep their place instead of appearing twice.
+            again = next((number for number, old in enumerate(steps) if step.get('call_id') and old.get('call_id') == step['call_id']), None)
+            if again is None:
+                steps.append(public)
+                again = len(steps) - 1
+            else:
+                steps[again] = public
+            box['index'], run.steps_json = again, steps
         self._edit(change)
         return box.get('index', 0)
 
@@ -129,7 +215,34 @@ class Recorder:
                 run.steps_json = steps
         self._edit(change)
 
+    # Side effects ------------------------------------------------------------
+    # Each tool call is recorded before it runs (started) and after it returns (done, with its full
+    # result). A resumed run reuses done results instead of executing again; a started call with no
+    # result is executed again with the same request key, which training and registration honour.
+    def effect(self, key):
+        with connection.SessionLocal() as db:
+            row = db.get(AgentEffect, key)
+            return (row.status, row.result_json) if row else (None, None)
+
+    def effect_started(self, key, tool):
+        self.guard()
+        with connection.SessionLocal() as db:
+            if not db.get(AgentEffect, key):
+                db.add(AgentEffect(key=key, run_id=self.run_id, tool=tool, status='started'))
+                db.commit()
+
+    def effect_done(self, key, step):
+        self.guard()
+        with connection.SessionLocal() as db:
+            row = db.get(AgentEffect, key)
+            if row:
+                row.status, row.completed_at = 'done', datetime.utcnow()
+                row.result_json = json.loads(json.dumps(step, default=str))
+                db.commit()
+
     def cancelled(self):
+        if self.lost():
+            return True   # stop long waits at once; the node then raises LeaseLost
         with connection.SessionLocal() as db:
             run = db.get(AgentRun, self.run_id)
             return bool(not run or run.cancel_requested)
@@ -165,6 +278,8 @@ class Holder:
         project = self.db.get(Project, self.project_id)
         context = build_context(self.db, project, self.storage)
         context.user = self.user
+        context.run_id = self.recorder.run_id
+        context.request_key = None
         context.should_stop = self.recorder.cancelled
         context.progress = lambda message: self.step_index is not None and self.recorder.note(self.step_index, message)
         self.context = context
@@ -487,7 +602,9 @@ def compose_report(state, context):
     if outcome == 'blocked':
         reason = state['reason'].lower()
         if 'worker' in reason:
-            advice.insert(0, 'Start the training worker (`python worker/worker.py`) and run this goal again; the queued job will also be picked up when it starts.')
+            advice.insert(0, ('Check that KEDA is running and the worker ScaledJob is ready (`kubectl -n aidso get scaledjob`), then run this goal again.'
+                              if os.getenv('KUBERNETES_SERVICE_HOST') else
+                              'Start the training worker (`python worker/worker.py`) and run this goal again; the queued job will also be picked up when it starts.'))
         elif 'sandbox' in reason or 'docker' in reason:
             advice.insert(0, 'Start Docker and make sure the `aidso-sandbox` image is built, then run this goal again.')
     if findings:
@@ -512,6 +629,7 @@ def _stop(outcome, reason=''):
 def decide_node(state, config):
     holder, llm = config['configurable']['holder'], config['configurable'].get('llm')
     context, planner = holder.context, state['planner']
+    holder.recorder.guard()
     if holder.recorder.cancelled():
         return _stop('cancelled')
     out_of_turns = state['turn'] >= MAX_TURNS
@@ -569,47 +687,70 @@ def describe_change(name, args, snapshot):
 
 
 def act_node(state, config):
-    """Gate changes on approval when asked to, then execute this turn's calls in order."""
+    """Gate changes on approval when asked to, then execute this turn's calls in order.
+
+    Every call is keyed by run and tool-call id. The ids are part of the checkpointed state, so a run
+    resumed after a crash replays this node with the same keys: finished calls return their recorded
+    result and only the interrupted call runs again.
+    """
     holder = config['configurable']['holder']
     recorder, message = holder.recorder, state['messages'][-1]
+    recorder.guard()
     thought, eligible = message_text(message), list(state['eligible'])
     steps, replies, halted = [], [], ''
     for position, call in enumerate(message.tool_calls):
-        stub = _stub(call, thought if position == 0 else '', state['turn'])
+        stub = {**_stub(call, thought if position == 0 else '', state['turn']), 'call_id': call['id']}
+        key = f'{recorder.run_id}:{call["id"]}'
         index = recorder.begin_step(stub)
+        status, recorded = recorder.effect(key)
+        executed = False
         if halted:
             step = {**stub, 'status': 'skipped', 'headline': halted}
+        elif status == 'done' and recorded:
+            step, executed = recorded, True
         elif recorder.cancelled():
+            recorder.guard()
             halted = 'The run was stopped.'
             step = {**stub, 'status': 'skipped', 'headline': halted}
         else:
             decision = 'approve'
-            if state['mode'] == 'review' and stub['kind'] == 'action' and call['name'] in eligible:
+            if state['mode'] == 'review' and stub['kind'] == 'action' and call['name'] in eligible and status is None:
                 decision = recorder.request_approval({'step': index, 'tool': stub['tool'], 'title': stub['title'], 'args': stub['args'],
                                                       'description': describe_change(call['name'], stub['args'], holder.context.snapshot), 'thought': thought})
+                recorder.guard()
             if decision == 'approve':
+                if status == 'started':
+                    print(f'Agent run {recorder.run_id[:8]}: repeating interrupted step {call["name"]} with its original request key')
+                recorder.effect_started(key, call['name'])
                 holder.step_index = index
+                holder.context.request_key = key
                 result = execute_tool(holder.context, call['name'], stub['args'], eligible, RUN_BY_NAME)
+                holder.context.request_key = None
                 holder.step_index = None
-                step = {**stub, **result, 'thought': stub['thought'], 'turn': stub['turn']}
-                if stub['kind'] == 'action':
-                    eligible, _ = holder.refresh()  # the project changed: later calls must see the new state
-                    if step['status'] == 'error':
-                        halted = 'Skipped because the previous change failed.'
+                recorder.guard()
+                step = {**stub, **result, 'thought': stub['thought'], 'turn': stub['turn'], 'call_id': call['id']}
+                recorder.effect_done(key, step)
+                executed = True
             else:
                 words = {'reject': 'You declined this change.', 'timeout': 'No decision was made in time.', 'cancelled': 'The run was stopped.'}[decision]
                 step = {**stub, 'status': 'rejected', 'headline': words}
                 halted = 'Skipped because the previous change was not approved.'
+        if executed and stub['kind'] == 'action':
+            eligible, _ = holder.refresh()  # the project changed: later calls must see the new state
+            if step['status'] == 'error':
+                halted = 'Skipped because the previous change failed.'
         recorder.end_step(index, step)
         steps.append(step)
         payload = ({'status': 'ok', 'summary': step['headline'], 'data': step.get('data')} if step['status'] == 'ok' else {'status': step['status'], 'message': step['headline']})
         content = json.dumps(payload, default=str)
         replies.append(ToolMessage(content=content[:MAX_TOOL_PAYLOAD] + ('… [truncated]' if len(content) > MAX_TOOL_PAYLOAD else ''), tool_call_id=call['id'], name=call['name']))
+    recorder.guard()
     return {'messages': replies, 'steps': steps}
 
 
 def finish_node(state, config):
     holder = config['configurable']['holder']
+    holder.recorder.guard()
     holder.refresh()
     outcome = state['outcome'] or 'blocked'
     report = state['report'] or compose_report({**state, 'outcome': outcome}, holder.context)
@@ -627,9 +768,10 @@ def _build():
     graph.add_conditional_edges('decide', lambda state: 'finish' if state['outcome'] else 'act', {'finish': 'finish', 'act': 'act'})
     graph.add_edge('act', 'observe')
     graph.add_edge('finish', END)
-    return graph.compile()
+    return graph.compile(checkpointer=CHECKPOINTS)
 
 
+CHECKPOINTS = DatabaseCheckpointer()
 RUN_GRAPH = _build()
 _DEFAULT = object()
 
@@ -647,9 +789,21 @@ def serialize(run, detail=True):
     return data
 
 
+# durability='sync' (in execute_run) writes each checkpoint before the next node starts. The default
+# writes them in the background, so a crash could lose the step that queued training and a resumed
+# run would decide again with new call ids, defeating the request keys.
+def _run_config(run_id, owner, holder, llm):
+    return {'configurable': {'thread_id': run_id, 'lease_owner': owner, 'holder': holder, 'llm': llm}, 'recursion_limit': 4 * MAX_TURNS + 10}
+
+
 def execute_run(run_id, llm=_DEFAULT, storage=None):
-    """Run the agent to completion. Blocks; normally called on a background thread."""
-    recorder = Recorder(run_id)
+    """Run the agent to completion, or resume it from its last checkpoint. Blocks; normally called on a background thread."""
+    claimed = claim(run_id)
+    if not claimed:
+        return   # finished, or another process is driving it
+    owner, resuming = claimed
+    lease = Lease(run_id, owner).start()
+    recorder = Recorder(run_id, lease)
     if storage is None:
         from services.storage.factory import get_storage_provider
         storage = get_storage_provider()
@@ -658,25 +812,41 @@ def execute_run(run_id, llm=_DEFAULT, storage=None):
     try:
         with connection.SessionLocal() as db:
             run = db.get(AgentRun, run_id)
-            if not run or run.status != 'queued':
-                return
             user = db.query(User).filter_by(username=run.username).first()
             project = db.query(Project).filter_by(id=run.project_id, username=run.username).first()
             if not user or not project:
                 raise LookupError('The project no longer exists')
             goal, mode = run.goal, run.mode
-            recorder.update(status='running', planner='gemini' if llm is not None else 'local', steps_json=[])
             holder = Holder(db, project.id, user, storage, recorder)
-            holder.refresh()
-            state = {'goal': goal, 'mode': mode, 'messages': [HumanMessage(goal)], 'steps': [], 'eligible': [], 'blocked': {}, 'turn': 0,
-                     'planner': 'gemini' if llm is not None else 'local', 'baseline': champion_score(holder.context), 'report': '', 'outcome': '', 'reason': ''}
-            final = RUN_GRAPH.invoke(state, {'configurable': {'holder': holder, 'llm': llm}, 'recursion_limit': 4 * MAX_TURNS + 10})
+            config = _run_config(run_id, owner, holder, llm)
+            saved = RUN_GRAPH.get_state(config) if resuming else None
+            if saved and saved.next:
+                print(f'Agent run {run_id[:8]}: resuming at {", ".join(saved.next)} (resume {run.resumes} of {MAX_RESUMES})')
+                recorder.update(status='running', pending_json=None, decision=None)
+                holder.refresh()
+                final = RUN_GRAPH.invoke(None, config, durability='sync')
+            elif saved and saved.values.get('outcome') and saved.values.get('report'):
+                final = saved.values   # it finished but died before writing the result
+            else:
+                CHECKPOINTS.delete_thread(run_id)
+                recorder.update(status='running', planner='gemini' if llm is not None else 'local', steps_json=[])
+                holder.refresh()
+                state = {'goal': goal, 'mode': mode, 'messages': [HumanMessage(goal)], 'steps': [], 'eligible': [], 'blocked': {}, 'turn': 0,
+                         'planner': 'gemini' if llm is not None else 'local', 'baseline': champion_score(holder.context), 'report': '', 'outcome': '', 'reason': ''}
+                final = RUN_GRAPH.invoke(state, config, durability='sync')
+        recorder.guard()
         status = {'achieved': 'completed', 'cancelled': 'cancelled', 'declined': 'cancelled'}.get(final['outcome'], 'failed')
         recorder.update(status=status, planner=final['planner'], report=final['report'], pending_json=None, completed_at=datetime.utcnow(),
-                        error=redact(final['reason'])[:500] if status == 'failed' else None)
+                        error=redact(final['reason'])[:500] if status == 'failed' else None, owner=None, lease_until=None)
+        CHECKPOINTS.delete_thread(run_id)
+    except (LeaseLost, StaleOwner):
+        print(f'Agent run {run_id[:8]}: stopped; another process holds the run now')
     except Exception as error:
         print(f'Agent run {run_id} crashed: {type(error).__name__}: {redact(str(error))[:300]}')
-        recorder.update(status='failed', error='The agent run stopped unexpectedly. Its completed steps are kept.', pending_json=None, completed_at=datetime.utcnow())
+        recorder.update(status='failed', error='The agent run stopped unexpectedly. Its completed steps are kept.', pending_json=None,
+                        completed_at=datetime.utcnow(), owner=None, lease_until=None)
+    finally:
+        lease.stop()
 
 
 def _spawn(run_id):
@@ -696,9 +866,52 @@ def start_run(db, project, user, goal, mode='auto'):
 
 
 def recover_interrupted_runs():
-    """Runs live on API threads; after a restart nothing is driving them any more."""
+    """Resume runs whose driving process died (its lease expired); fail those interrupted too often.
+
+    Runs on startup and then periodically on every API replica. Taking over is a compare-and-set on
+    the lease, so when several replicas notice the same run only one resumes it.
+    """
+    now = datetime.utcnow()
+    resumable = []
     with connection.SessionLocal() as db:
         for run in db.query(AgentRun).filter(AgentRun.status.in_(ACTIVE)).all():
-            run.status, run.pending_json, run.completed_at = 'failed', None, datetime.utcnow()
-            run.error = 'The server restarted while this run was in progress.'
+            if run.lease_until and run.lease_until >= now:
+                continue   # alive
+            if run.owner is None and run.status == 'queued' and not run.cancel_requested and run.created_at and run.created_at > now - timedelta(seconds=NEW_RUN_GRACE_SECONDS):
+                continue   # just created; its own thread is claiming it
+            if run.cancel_requested:
+                change = {'status': 'cancelled', 'error': None}
+            elif (run.resumes or 0) >= MAX_RESUMES:
+                change = {'status': 'failed', 'error': f'The run was interrupted {run.resumes + 1} times (the server driving it stopped), so it was not resumed again. Its completed steps are kept.'}
+            else:
+                resumable.append(run.id)
+                continue
+            change.update(pending_json=None, completed_at=now, owner=None, lease_until=None)
+            (db.query(AgentRun).filter(AgentRun.id == run.id, or_(AgentRun.lease_until.is_(None), AgentRun.lease_until < now))
+             .update(change, synchronize_session=False))
         db.commit()
+    for run_id in resumable:
+        _spawn(run_id)
+    return resumable
+
+
+def start_recovery_sweeper():
+    """Every AIDSO_AGENT_SWEEP_SECONDS (0 turns it off): resume orphaned agent runs and requeue training
+    jobs whose worker died. Runs on every API replica; both take over with a compare-and-set."""
+    from services.creations import reap_stale_creations
+    from services.jobs import reap_stale_jobs
+    interval = float(os.getenv('AIDSO_AGENT_SWEEP_SECONDS', '15'))
+    if interval <= 0:
+        return None
+
+    def sweep():
+        while True:
+            time.sleep(interval)
+            for task in (reap_stale_jobs, recover_interrupted_runs, reap_stale_creations):
+                try:
+                    task()
+                except Exception as error:
+                    print(f'Recovery sweeper ({task.__name__}): {type(error).__name__}: {redact(str(error))[:200]}')
+    thread = threading.Thread(target=sweep, name='recovery-sweeper', daemon=True)
+    thread.start()
+    return thread

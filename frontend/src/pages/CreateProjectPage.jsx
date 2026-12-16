@@ -57,17 +57,14 @@ export default function CreateProjectPage() {
     if (!file || !target || busy) return;
     setError('');
     setStage(0);
-    // The upload request covers quarantine, validation and profiling; advance the visible stage while it runs.
-    const timers = [1, 2].map((next, index) => setTimeout(() => setStage(current => (current >= 0 && current < next ? next : current)), 1800 * (index + 1)));
     try {
-      await createProject(name, target, goal, file, problemType);
-      setStage(3);
+      // The stage list follows the server's reported progress (upload, validation, profiling, agent).
+      await createProject(name, target, goal, file, problemType, next => setStage(current => (current >= 0 && next > current ? next : current)));
+      setStage(4);
       setTimeout(() => navigate('/assistant'), 600);
     } catch (err) {
       setError(err.response?.data?.detail || err.message);
       setStage(-1);
-    } finally {
-      timers.forEach(clearTimeout);
     }
   };
 

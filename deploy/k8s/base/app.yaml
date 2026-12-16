@@ -6,7 +6,12 @@ metadata:
   namespace: aidso
   labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: backend}
 spec:
-  replicas: 1
+  # Two replicas and a surge-only rollout: a deploy or a crashed pod never leaves the gateway with no
+  # backend. Agent runs survive losing their pod (leases and checkpoints), so either replica can serve.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
   selector:
     matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: backend}
   template:
@@ -14,6 +19,7 @@ spec:
       labels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: backend}
     spec:
       serviceAccountName: aidso-broker   # profiling and CSV validation run in sandbox pods
+      terminationGracePeriodSeconds: 45
       # Wait for the database rather than crash-looping while it starts.
       initContainers:
         - name: wait-for-database
@@ -54,12 +60,27 @@ spec:
             periodSeconds: 5
             failureThreshold: 36
           readinessProbe:
-            httpGet: {path: /api/health, port: http}
+            httpGet: {path: /api/ready, port: http}
             periodSeconds: 10
+            timeoutSeconds: 8
           livenessProbe:
             httpGet: {path: /api/health, port: http}
             periodSeconds: 20
             timeoutSeconds: 5
+          lifecycle:
+            # Keep serving while the endpoint removal reaches the gateway, then let in-flight requests finish.
+            preStop:
+              exec: {command: ["sleep", "10"]}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: backend
+  namespace: aidso
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: aidso, app.kubernetes.io/component: backend}
 ---
 apiVersion: v1
 kind: Service

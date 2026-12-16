@@ -12,9 +12,13 @@ elif DATABASE_URL.startswith("postgresql://") and not DATABASE_URL.startswith("p
 # Create local directories
 os.makedirs("./tmp", exist_ok=True)
 
+# pool_pre_ping tests a pooled connection before use, so the first request after a database restart
+# reconnects instead of failing on a dead socket. pool_recycle drops connections idle past proxies' limits.
 engine = create_engine(
-    DATABASE_URL, 
-    connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {}
+    DATABASE_URL,
+    connect_args={"check_same_thread": False} if "sqlite" in DATABASE_URL else {"connect_timeout": 5},
+    pool_pre_ping=True,
+    pool_recycle=1800,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

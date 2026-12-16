@@ -8,6 +8,9 @@ resources:
   - ../../base
   - data-services.yaml
 
+components:
+  - ../../components/autoscaled-workers   # 0-50 workers on demand (needs KEDA)
+
 images:
   - {name: aidso-backend, newTag: local}
   - {name: aidso-frontend, newTag: local}
@@ -18,7 +21,7 @@ secretGenerator:
     namespace: aidso
     options: {disableNameSuffixHash: true}
     literals:
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/aidso
+      - DATABASE_URL=postgresql://postgres:postgres@postgres.aidso.svc.cluster.local:5432/aidso?sslmode=disable
       - POSTGRES_PASSWORD=postgres
       - MINIO_ACCESS_KEY=admin
       - MINIO_SECRET_KEY=password123

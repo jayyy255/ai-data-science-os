@@ -6,7 +6,10 @@ import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException
+
+from services.storage.errors import StorageObjectMissing, classify
 from database.models import DatasetUpload
 from services.security import scan_file_for_virus, validate_csv_content
 
@@ -30,6 +33,8 @@ def reserve(storage, db, username, filename):
     upload_id = uuid.uuid4().hex
     key = f'quarantine/{upload_id}.csv'
     client = client_for(storage)
+    if client and hasattr(storage, 'check'):
+        storage.check()   # do not hand out an upload URL for storage that is down (StorageUnavailable -> 503)
     path = f's3://{storage.bucket_name}/{key}' if client else 'file://' + str((Path(storage.local_fallback_dir).resolve() / key))
     record = DatasetUpload(id=upload_id, username=username, filename=filename, path=path,
                            expires_at=datetime.utcnow() + timedelta(seconds=TTL_SECONDS))
@@ -61,7 +66,10 @@ def stage(storage, record, content):
         raise HTTPException(400, 'Dataset must contain between 1 byte and 50MB')
     client = client_for(storage)
     if client:
-        client.put_object(Bucket=storage.bucket_name, Key='quarantine/' + record.id + '.csv', Body=content, ContentType='text/csv')
+        try:
+            client.put_object(Bucket=storage.bucket_name, Key='quarantine/' + record.id + '.csv', Body=content, ContentType='text/csv')
+        except (BotoCoreError, ClientError) as error:
+            raise classify(error) from None
     else:
         path = Path(record.path[7:])
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -72,13 +80,19 @@ def read_quarantine(storage, record):
     client = client_for(storage)
     if client:
         key = 'quarantine/' + record.id + '.csv'
-        if client.head_object(Bucket=storage.bucket_name, Key=key)['ContentLength'] > MAX_BYTES:
-            raise HTTPException(400, 'Maximum dataset size is 50MB')
-        body = client.get_object(Bucket=storage.bucket_name, Key=key)['Body']
         try:
-            content = body.read(MAX_BYTES + 1)
-        finally:
-            body.close()
+            if client.head_object(Bucket=storage.bucket_name, Key=key)['ContentLength'] > MAX_BYTES:
+                raise HTTPException(400, 'Maximum dataset size is 50MB')
+            body = client.get_object(Bucket=storage.bucket_name, Key=key)['Body']
+            try:
+                content = body.read(MAX_BYTES + 1)
+            finally:
+                body.close()
+        except (BotoCoreError, ClientError) as error:
+            failure = classify(error)
+            if isinstance(failure, StorageObjectMissing):
+                raise HTTPException(400, 'The file never reached storage. Upload it again.') from None
+            raise failure from None
     else:
         with open(record.path[7:], 'rb') as stream:
             content = stream.read(MAX_BYTES + 1)

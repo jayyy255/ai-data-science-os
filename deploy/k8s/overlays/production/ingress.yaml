@@ -6,7 +6,9 @@ metadata:
   namespace: aidso
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: 51m
+    # Above the gateway's 240 s, so the gateway (not the Ingress) answers a slow request first.
     nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
 spec:
   ingressClassName: nginx
   tls:

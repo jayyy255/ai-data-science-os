@@ -11,6 +11,9 @@ resources:
   - ../../base
   - ingress.yaml
 
+components:
+  - ../../components/autoscaled-workers   # 0-50 workers on demand (needs KEDA)
+
 images:
   - {name: aidso-backend, newName: registry.example.com/aidso/backend, newTag: "1.0.0"}
   - {name: aidso-frontend, newName: registry.example.com/aidso/frontend, newTag: "1.0.0"}
@@ -20,6 +23,7 @@ patches:
     patch: |-
       - {op: replace, path: /data/CORS_ORIGINS, value: "https://aidso.example.com"}
       - {op: replace, path: /data/AIDSO_SANDBOX_IMAGE, value: "registry.example.com/aidso/sandbox:1.0.0"}
-  - target: {kind: Deployment, name: worker}
-    patch: |-
-      - {op: replace, path: /spec/replicas, value: 2}
+      # Requests pass through the Ingress controller and the gateway: the client is 2 hops back.
+      - {op: add, path: /data/AIDSO_TRUSTED_PROXY_HOPS, value: "2"}
+      # Up to 50 training pods at once may wait for a cluster autoscaler to add nodes.
+      - {op: replace, path: /data/AIDSO_SANDBOX_POD_START_TIMEOUT, value: "300"}

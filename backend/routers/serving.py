@@ -6,6 +6,7 @@ import zipfile
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Union
 
+from services.errors import failure
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -37,7 +38,8 @@ def get_owned_project(project_id: str, user: User, db: Session) -> Project:
     project = db.query(Project).filter_by(id=project_id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
-    if project.username and project.username != user.username:
+    # Fail closed: a project without an owner belongs to nobody, not to everybody.
+    if not project.username or project.username != user.username:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
 
@@ -96,7 +98,7 @@ def authenticate_predict_request(
             .first()
         )
         if session:
-            if project.username and project.username != session.username:
+            if not project.username or project.username != session.username:
                 raise HTTPException(status_code=403, detail="Unauthorized access to this project")
             return project
 
@@ -104,7 +106,7 @@ def authenticate_predict_request(
 
     # 3. Check session cookie via optional_user
     if optional_user:
-        if project.username and project.username != optional_user.username:
+        if not project.username or project.username != optional_user.username:
             raise HTTPException(status_code=403, detail="Unauthorized access to this project")
         return project
 
@@ -312,9 +314,7 @@ def export_serving_bundle(
     try:
         model_bytes = storage.download_file(card.model_path)
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Failed to retrieve model artifact: {str(e)}"
-        )
+        raise failure(e, "Failed to retrieve model artifact")
 
     # 1. Dockerfile
     dockerfile_content = f"""FROM python:3.11-slim

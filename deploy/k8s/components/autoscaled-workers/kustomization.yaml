@@ -1,0 +1,29 @@
+# Workers that start as jobs arrive: KEDA runs one worker pod per queued training job, from 0 up to
+# 50 at a time, instead of the always-on worker Deployment. Requires KEDA (https://keda.sh) >= 2.12.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - scaledjob.yaml
+configurations:
+  - kustomizeconfig.yaml   # lets the overlay's `images:` rewrite the ScaledJob's image
+patches:
+  - patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: worker, namespace: aidso}
+  - target: {kind: ConfigMap, name: aidso-config}
+    patch: |-
+      # A worker pod may take a while to start from zero; the agent waits this long before
+      # reporting that no worker picked up its job.
+      - {op: add, path: /data/AIDSO_AGENT_WORKER_GRACE_SECONDS, value: "240"}
+      # A job still 'running' after this long lost its worker (the pod deadline is 30 minutes):
+      # the next worker to start marks it failed so the agent and the UI stop waiting.
+      - {op: add, path: /data/AIDSO_STALE_RUNNING_JOB_MINUTES, value: "45"}
+  - target: {kind: ResourceQuota, name: sandbox-quota}
+    patch: |-
+      # Each worker runs one training pod at a time: room for 50, plus API profiling and validation.
+      - {op: replace, path: /spec/hard/pods, value: "64"}
+      - {op: replace, path: /spec/hard/limits.cpu, value: "64"}
+      - {op: replace, path: /spec/hard/limits.memory, value: 100Gi}
+      - {op: replace, path: /spec/hard/requests.ephemeral-storage, value: 8Gi}

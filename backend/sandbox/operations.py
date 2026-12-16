@@ -5,7 +5,7 @@ import pickle
 import socket
 import numpy as np
 import pandas as pd
-from services.preprocessing import clean_frame, coerce_numeric_text, transformed_preview
+from services.preprocessing import clean_frame, coerce_numeric_text, transformed_preview, read_csv_bytes
 
 OPERATIONS = frozenset({'train', 'predict', 'explain', 'champion', 'profile', 'validate_csv', 'impute', 'transform', 'monitor', 'probe', 'generate_synthetic'})
 
@@ -29,7 +29,7 @@ def predict(payload, files):
 
 def explain(payload, files):
     row_index = payload['row_index']
-    frame = clean_frame(pd.read_csv(io.BytesIO(files['dataset.csv'])))
+    frame = clean_frame(read_csv_bytes(files['dataset.csv']))
     if row_index < 0 or row_index >= len(frame): raise ValueError('Row index is outside the dataset')
     model = pickle.loads(files['model.pkl'])
     row = frame.drop(columns=[payload['target']]).iloc[[row_index]]
@@ -77,7 +77,7 @@ def champion(payload, files):
     method = 'Native feature importance'
     if importance is None:
         from sklearn.inspection import permutation_importance
-        frame = clean_frame(pd.read_csv(io.BytesIO(files['dataset.csv']))).dropna(subset=[payload['target']]).head(30)
+        frame = clean_frame(read_csv_bytes(files['dataset.csv'])).dropna(subset=[payload['target']]).head(30)
         features = preprocessor.transform(frame.drop(columns=[payload['target']]))
         if hasattr(features, 'toarray'): features = features.toarray()
         target = wrapped.encoder_.transform(frame[payload['target']]) if payload['problem_type'] == 'classification' else frame[payload['target']]
@@ -87,8 +87,8 @@ def champion(payload, files):
     return {'shap_global': global_importance, 'top_features': [item['feature'] for item in global_importance[:8]]}
 
 def monitor(payload, files):
-    current = clean_frame(pd.read_csv(io.BytesIO(files['current.csv'])))
-    baseline = clean_frame(pd.read_csv(io.BytesIO(files['dataset.csv'])))
+    current = clean_frame(read_csv_bytes(files['current.csv']))
+    baseline = clean_frame(read_csv_bytes(files['dataset.csv']))
     if current.empty or len(current) > 100000:
         raise ValueError('Provide between 1 and 100000 rows')
     if not set(baseline.columns.drop(payload['target'])).issubset(current.columns):
@@ -151,16 +151,16 @@ def execute(operation, payload, files):
         from services.dataset import DatasetService
         return DatasetService._profile_dataset(files['dataset.csv'], payload['target'], payload.get('problem_type', 'auto')), {}
     if operation == 'validate_csv':
-        pd.read_csv(io.BytesIO(files['dataset.csv']), nrows=50)
+        read_csv_bytes(files['dataset.csv'], nrows=50)
         return {'valid': True}, {}
     if operation == 'impute':
-        frame = coerce_numeric_text(pd.read_csv(io.BytesIO(files['dataset.csv'])))
+        frame = coerce_numeric_text(read_csv_bytes(files['dataset.csv']))
         target = frame[payload['target']].copy()
         output = apply_imputation(frame.drop(columns=[payload['target']]), payload['method'])
         output[payload['target']] = target
         return {}, {'dataset.csv': output.to_csv(index=False).encode()}
     if operation == 'transform':
-        frame = coerce_numeric_text(pd.read_csv(io.BytesIO(files['dataset.csv'])))
+        frame = coerce_numeric_text(read_csv_bytes(files['dataset.csv']))
         feature, target_name = payload['feature'], payload['target']
         if feature == target_name or feature not in frame:
             raise ValueError('Choose a predictor column, not the target')
@@ -190,17 +190,14 @@ def execute(operation, payload, files):
             Path('/opt/aidso/forbidden').write_text('test')
         except OSError:
             readonly = True
-        network_blocked = False
-        try:
-            socket.create_connection(('1.1.1.1', 443), timeout=.2).close()
-        except OSError:
-            network_blocked = True
+        from sandbox.isolation import network_blocked as check_network
+        network_blocked = check_network()
         return {'uid': os.getuid(), 'environment_keys': sorted(os.environ), 'prior_marker': prior_marker,
                 'read_only_root': readonly, 'network_blocked': network_blocked,
                 'working_directory': os.getcwd(), 'status': Path('/proc/self/status').read_text()}, {}
     if operation == 'generate_synthetic':
         from services.synthetic import generate_synthetic
-        frame = coerce_numeric_text(pd.read_csv(io.BytesIO(files['dataset.csv'])))
+        frame = coerce_numeric_text(read_csv_bytes(files['dataset.csv']))
         method = payload.get('method', 'distribution')
         n_samples = payload.get('n_samples') or payload.get('count')
         if n_samples is not None:

@@ -11,6 +11,7 @@ from database.connection import get_db
 from database.models import AgentRun, Project, User
 from services.agent.graph import run_agent, stream_agent, tool_catalog
 from services.agent.runner import ACTIVE, RunConflict, serialize, start_run
+from services.rate_limit import training_rate_limit
 from services.security import get_current_user
 
 router = APIRouter(prefix='/api/projects', tags=['agent'])
@@ -58,7 +59,8 @@ def owned_run(db, project_id, run_id, user):
 
 
 @router.post('/{project_id}/agent/runs')
-def create_run(project_id: str, payload: RunRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_run(project_id: str, payload: RunRequest, current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
+               _rate_limited: None = Depends(training_rate_limit)):
     """Give the agent a goal. It works on it in the background; poll the run to follow it."""
     project = owned_project(db, project_id, current_user)
     goal = payload.goal.strip()

@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="soft" data-ground="sky" data-buttons="tonal" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ADS: an AutoML agent for teams with CSV data</title>
+<meta name="description" content="Upload a CSV and the column to predict; ADS prepares the features, tunes five models in a sandbox and hands back a registered pickle file.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ADS: an AutoML agent for teams with CSV data">
+<meta property="og:description" content="Upload a CSV and the column to predict; ADS hands back a registered pickle file.">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon-mark.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0b1324">
+<!-- <link rel="canonical" href="https://[the client's domain]/"> -->
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #0b1324; --p-surface: #121d33; --p-ink: #f2f5fa; --p-muted: #9aa6bb;
+  --p-accent: #ffb37a; --p-accent-ink: #0b1324; --p-action: #ffb37a; --p-action-ink: #0b1324;
+  --p-inv-bg: #f2f5fa; --p-inv-surface: #dfe3e9; --p-inv-ink: #0b1324; --p-inv-muted: #585f6e;
+  --p-inv-accent: #0b1324; --p-inv-accent-ink: #f2f5fa; --p-inv-action: #0b1324; --p-inv-action-ink: #f2f5fa;
+  --font-display: "Host Grotesk", system-ui, sans-serif;
+  --font-text: "Host Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.04em;
+}
+</style>
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/ui/window/fragment.css">
+<link rel="stylesheet" href="assets/ui/chat/fragment.css">
+<link rel="stylesheet" href="assets/ui/notify/fragment.css">
+<link rel="stylesheet" href="assets/ui/stat/fragment.css">
+<link rel="stylesheet" href="assets/ui/toggles/fragment.css">
+<link rel="stylesheet" href="assets/ui/search/fragment.css">
+<link rel="stylesheet" href="assets/ui/doc/fragment.css">
+<link rel="stylesheet" href="assets/ui/terminal-run/fragment.css">
+<link rel="stylesheet" href="assets/ui/code/fragment.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/liquid-type/moment.js">
+<link rel="modulepreload" href="assets/moments/pinned-chapters/moment.js">
+<style>
+  /* app-frame (sections-library.md, app-frame) */
+  .app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
+  .app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+  .app > .app__pane > .ui-panel { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .app > .app__pane::after { content: ""; position: absolute; inset: auto 0 0 0; height: 64px; background: linear-gradient(transparent, var(--u-bg)); pointer-events: none; }
+  @media (min-width: 1024px) and (max-width: 1279px) { .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
+  @media (max-width: 1023px) {
+    .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .app > .app__pane--list { max-height: 252px; }
+    .app > .app__pane--list::after { display: none; }
+    .app .ui-win__side { display: none; }
+    .app .ui-win__body { grid-template-columns: minmax(0, 1fr); }
+    .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+  }
+  @media (max-width: 639px) {
+    .app.ui { grid-template-rows: minmax(0, 1fr); }
+    .app > .app__pane--list { display: none; }
+    .app > .app__pane + .app__pane { border-top: 0; }
+  }
+  @media (min-width: 640px) and (max-width: 1023px) {
+    #questions { --h: 2; }
+    /* the split frames take less height on a tablet so each split stays one screen */
+    #registry .frame--split, #sandbox .frame--split { --ratio: 56%; }
+  }
+  @media (max-width: 639px) {
+    #registry .frame--split, #sandbox .frame--split { --ratio: 72%; }
+    /* the hero window shows its first two rows whole on a phone */
+    .hero__art .d-row:nth-child(n+3) { display: none; }
+  }
+  /* the collage hero (layout-v4.md, collage): the result card over the window's lower-left corner */
+  .hero__art > .ly-piece--note { left: var(--s-6); bottom: var(--s-6); width: 320px; z-index: 2; }
+  /* inside the hero frame the pause disc's focus ring sits on the bright glass: draw it in the dark ink */
+  .hero__art .ui-pause:focus-visible { outline-color: var(--p-inv-ink); }
+  /* desktop: the sandbox checklist frame takes the screen's height beside its text */
+  @media (min-width: 1024px) { #sandbox .frame--split, #registry .frame--split { --ratio: 100%; } }
+  /* fragments on the lit sage ground read as light windows, like the hero's (the page's dark tokens would give dark text on a dark panel) */
+  .frame--lit .ui, #sandbox .frame .ui, .mo-pc__visuals .ui, .mo-pc__visual .ui { --fx-bg: #ffffff; --fx-surface: #f2f5fa; --fx-ink: #0b1324; --fx-muted: #585f6e; --fx-accent: #c2560f; --fx-accent-ink: #ffffff; }
+  /* the statement's run log */
+  #statement .frame { margin-top: var(--s-7); }
+  /* questions: the tools ADS is built on */
+  .tools { display: flex; flex-wrap: wrap; gap: var(--s-5); align-items: center; margin-top: var(--s-6); }
+  .tools .ic { height: 40px; width: auto; }
+</style>
+</head>
+<body>
+<!-- type: software
+     deal: hero collage, nav nav-centre (nav-cards dealt; no photographs for its cards, dealt again from the list), close close-type,
+     footer footer-dark, rhythm dark-band, buttons tonal, mark dots, lit ground sky, effect fluted-glass in the hero frame
+     palette: the client's own colours through start.mjs brand (deep navy ground, light orange accent; asked for blue or light orange),
+     replacing the dealt forest-pale-lime
+     type host (Host Grotesk + JetBrains Mono): a neo-grotesk with a mono partner, after the client's reference (north.cloud),
+     set in sentence case as system.md asks
+     moments: liquid-type on the statement section; pinned-chapters on "How a run works" (the client asked for motion like the
+     reference's pinned steps; the dealt line-carries-colour gave way to it). Grounds bg-halo and bg-band were dealt and taken out:
+     on this dark page their min-height and padding broke the one- and two-screen sections at 768 and 820. -->
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><span class="mark" data-mark="dots" aria-hidden="true"></span>ADS</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="#runs">Runs</a></div>
+      <div class="nav__item"><a class="nav__link" href="#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="#registry">Registry</a></div>
+      <div class="nav__item"><a class="nav__link" href="#sandbox">Sandbox</a></div>
+      <div class="nav__item"><a class="nav__link" href="#questions">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="nav__link" href="/#/login">Sign in</a>
+      <a class="btn btn--primary" href="/#/login?mode=signup">Start a project</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--collage" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <h1 id="hero-h">AutoML agent for tabular CSV data</h1>
+        <p class="hero__lead">Upload a CSV and name the column to predict. The agent prepares the features, tunes five models for the task in an isolated sandbox and registers the best one.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="/#/login?mode=signup">Start a project<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a><a class="btn btn--secondary" href="#runs">See an agent run</a></div>
+        <p class="hero__proof">Classification and regression on CSV files up to 50 MB.</p>
+      </div>
+      <div class="hero__art span-6 start-7" data-fx="fluted-glass" data-fx-seed="31" role="img" aria-label="An ADS agent run on a house listings dataset: columns dropped, imputation screened, five models training, then version 1 registered">
+        <div class="ly-piece ly-piece--main" aria-hidden="true" data-ui-loop>
+          <div class="ui ui-panel ui-win" data-ui="window" data-open="Queued" data-work="Running" data-done="Done">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb">House listings <i>/</i> <b>Agent run</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-win__search" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">Search</span><span class="ui-kbd">/</span></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.5 9h3l1 1.5h3l1-1.5h3"/><path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z"/></svg>Steps<em>11</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Changes<em>4</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>Report</span>
+                <span class="ui-win__label">Project</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Training</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Registry</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Step</span><span>Detail</span><span>Status</span><span>Time</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">1</span><span class="ui-win__who">Profile data</span><span class="ui-win__sub">600 rows, 8 columns</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">0.2s</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">2</span><span class="ui-win__who">Check quality</span><span class="ui-win__sub">One column with gaps</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">0.1s</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">3</span><span class="ui-win__who">Find correlations</span><span class="ui-win__sub">sqft and price, 0.93</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">0.1s</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">4</span><span class="ui-win__who">Pick model family</span><span class="ui-win__sub">5 regression models</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">0.1s</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">5</span><span class="ui-win__who">Drop 2 columns</span><span class="ui-win__sub">listing_id, country</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">0.1s</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">6</span><span class="ui-win__who">Transform lot_size</span><span class="ui-win__sub">Skewed to the right</span><span class="ui-win__st is-done" data-st>Done</span><span class="ui-win__age">0.1s</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">7</span><span class="ui-win__who">Screen imputation</span><span class="ui-win__sub">KNN scored best</span><span class="ui-win__st" data-st>Queued</span><span class="ui-win__age">3.1s</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">8</span><span class="ui-win__who">Tune 5 models</span><span class="ui-win__sub">25 trials</span><span class="ui-win__st" data-st>Queued</span><span class="ui-win__age">2m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">9</span><span class="ui-win__who">Check leaderboard</span><span class="ui-win__sub">Validation scores</span><span class="ui-win__st" data-st>Queued</span><span class="ui-win__age">0.3s</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">10</span><span class="ui-win__who">Check drivers</span><span class="ui-win__sub">sqft comes first</span><span class="ui-win__st" data-st>Queued</span><span class="ui-win__age">0.2s</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">11</span><span class="ui-win__who">Register champion</span><span class="ui-win__sub">As version 1</span><span class="ui-win__st" data-st>Queued</span><span class="ui-win__age">0.4s</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ly-piece ly-piece--note" aria-hidden="true">
+          <div class="ui ui-notify" data-ui="notify">
+            <ul class="ui-notify__list" data-notify-list>
+              <li class="ui-note"><span class="ui-agent ui-note__av" aria-hidden="true"></span><span class="ui-note__text"><span class="ui-note__title">Version 1 registered<time>now</time></span><span class="ui-note__body">Ridge Regression, error ±10,074</span></span><span class="ui-btn ui-btn--sm ui-note__btn">.pkl</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="runs" aria-labelledby="runs-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 class="span-5" id="runs-h">Every agent run, step by step</h2>
+        <p class="span-6 start-7">Each run lists what the agent checked, what it changed and why, then the scores. Ask about any project and the answer comes from its own records. <a class="link" href="#features">See what it changes</a></p>
+      </div>
+      <div class="ui app fill" role="img" aria-label="A list of projects with their agent runs, beside a question about the house listings project and the agent's answer" data-ui-pause-host>
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window" data-open="Queued" data-work="Running" data-done="Registered">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb">ADS <i>/</i> <b>Runs</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-win__search" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">Search</span><span class="ui-kbd">/</span></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.5 9h3l1 1.5h3l1-1.5h3"/><path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z"/></svg>Runs<em>12</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Waiting<em>1</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>Registered</span>
+                <span class="ui-win__label">Tasks</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Classification</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Regression</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Project</span><span>Goal</span><span>Status</span><span>Age</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">HL</span><span class="ui-win__who">House listings</span><span class="ui-win__sub">Predict sale price</span><span class="ui-win__st" data-st>Queued</span><span class="ui-win__age">1m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">CC</span><span class="ui-win__who">Customer churn</span><span class="ui-win__sub">Find likely churners</span><span class="ui-win__st" data-st>Queued</span><span class="ui-win__age">3m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">LD</span><span class="ui-win__who">Loan defaults</span><span class="ui-win__sub">Flag risky applications</span><span class="ui-win__st" data-st>Queued</span><span class="ui-win__age">8m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">EU</span><span class="ui-win__who">Energy use</span><span class="ui-win__sub">kWh per site and week</span><span class="ui-win__st is-you" data-st>Approve</span><span class="ui-win__age">14m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">RS</span><span class="ui-win__who">Retail sales</span><span class="ui-win__sub">Revenue per store</span><span class="ui-win__st is-done" data-st>Registered</span><span class="ui-win__age">21m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">IR</span><span class="ui-win__who">Iris species</span><span class="ui-win__sub">Classify by petal size</span><span class="ui-win__st is-done" data-st>Registered</span><span class="ui-win__age">40m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">BN</span><span class="ui-win__who">Banknotes</span><span class="ui-win__sub">Spot forged notes</span><span class="ui-win__st is-done" data-st>Registered</span><span class="ui-win__age">1h</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">AM</span><span class="ui-win__who">Auto MPG</span><span class="ui-win__sub">Fuel use per car</span><span class="ui-win__st is-done" data-st>Registered</span><span class="ui-win__age">2h</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">TC</span><span class="ui-win__who">Telco churn</span><span class="ui-win__sub">Retention offers</span><span class="ui-win__st is-done" data-st>Registered</span><span class="ui-win__age">3h</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open" data-ui-loop>
+          <div class="ui ui-panel ui-chat" data-ui="chat">
+            <div class="ui-head"><span class="ui-agent" aria-hidden="true"></span><div class="ui-title">House listings agent</div><span class="ui-chat__online">Run finished</span><span class="ui-spacer"></span></div>
+            <div class="ui-chat__body">
+              <div class="ui-chat__day">Today, 12:10</div>
+              <div class="ui-msg ui-msg--me" data-chat-q><span class="ui-msg__text">Why did Ridge Regression win, and what did you change?</span></div>
+              <div class="ui-msg ui-msg--bot" data-chat-a>
+                <span class="ui-agent ui-msg__av" aria-hidden="true"></span>
+                <span class="ui-msg__col">
+                  <span class="ui-chat__typing" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="ui-chat__answer">It had the lowest validation error of the five, so it was picked before the test set was scored. I dropped <b>listing_id</b> and <b>country</b>, transformed lot_size and trained with KNN imputation.</span>
+                  <span class="ui-chat__srcs"><span class="ui-chat__src"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>Training job 27</span><span class="ui-chat__src"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg>Registry, version 1</span></span>
+                </span>
+              </div>
+            </div>
+            <div class="ui-chat__input"><span class="ui-chat__ph">Ask about this project</span><span class="ui-chat__send" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="features" style="--h: 2" data-moment="pinned-chapters" aria-labelledby="features-h">
+    <div class="wrap mo-pc__grid">
+      <div class="mo-pc__text">
+        <h2 id="features-h">How an agent run works</h2>
+        <ol class="mo-pc__steps">
+          <li class="mo-pc__step">
+            <h3>Upload a CSV and a goal</h3>
+            <p>The file waits in a private quarantine and is checked in the sandbox before the agent reads it.</p>
+            <figure class="mo-pc__visual" role="img" aria-label="Notifications: upload validated, quarantine passed, agent started"><div class="stage stage--fade-b"><div class="at-rise fit to-edge" style="--fit-max:380px;--ax:max(24px, 50% - 190px);--ay:calc(100% - 200px);--ay-sm:24px"><div class="ui ui-notify" data-ui="notify"><ul class="ui-notify__list" data-notify-list><li class="ui-note"><span class="ui-agent ui-note__av" aria-hidden="true"></span><span class="ui-note__text"><span class="ui-note__title">Agent started<time>now</time></span><span class="ui-note__body">Goal: predict sale price</span></span><span class="ui-btn ui-btn--sm ui-note__btn">Open</span></li><li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Upload validated<time>now</time></span><span class="ui-note__body">600 rows, 8 columns</span></span></li><li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Quarantine passed<time>now</time></span><span class="ui-note__body">File checks done</span></span></li></ul></div></div></div></figure>
+          </li>
+          <li class="mo-pc__step">
+            <h3>The agent prepares the features</h3>
+            <p>It drops identifier and empty columns, evens out skewed numbers and encodes categories.</p>
+            <figure class="mo-pc__visual" role="img" aria-label="Notifications: listing_id dropped, lot_size transformed, district encoded"><div class="stage stage--fade-b"><div class="at-rise fit to-edge" style="--fit-max:380px;--ax:max(24px, 50% - 190px);--ay:calc(100% - 200px);--ay-sm:24px"><div class="ui ui-notify" data-ui="notify"><ul class="ui-notify__list" data-notify-list><li class="ui-note"><span class="ui-agent ui-note__av" aria-hidden="true"></span><span class="ui-note__text"><span class="ui-note__title">Dropped listing_id<time>now</time></span><span class="ui-note__body">Every row unique, an identifier</span></span><span class="ui-btn ui-btn--sm ui-note__btn">Open</span></li><li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Transformed lot_size<time>now</time></span><span class="ui-note__body">Skewed to the right</span></span></li><li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Encoded district<time>now</time></span><span class="ui-note__body">Four values, one-hot</span></span></li></ul></div></div></div></figure>
+          </li>
+          <li class="mo-pc__step">
+            <h3>Five models are tuned and compared</h3>
+            <p>Each task has its own lineup, searched over 25 trials and ranked on validation data.</p>
+            <figure class="mo-pc__visual" role="img" aria-label="A chart of the best weighted F1 rising over 25 trials to 92 percent"><div class="stage stage--fade-b"><div class="at-rise fit to-edge" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:48px;--ay-sm:24px"><div class="ui ui-panel ui-stat" data-ui="stat" data-ui-opts='{"fill":true}' data-from="81" data-to="92" data-suffix="%">
+                  <div class="ui-stat__head">
+                    <div class="ui-stat__top">
+                      <span class="ui-stat__label">Best weighted F1</span>
+                      <span class="ui-stat__range">25 trials<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+                    </div>
+                    <div class="ui-stat__line">
+                      <span class="ui-stat__num" data-stat-num>92%</span>
+                      <span class="ui-chip ui-chip--plain ui-stat__delta"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 9.5v-7M3 5.5l3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>11 pts</span>
+                      <span class="ui-stat__sub">over the first trial</span>
+                    </div>
+                  </div>
+                  <div class="ui-stat__chart">
+                    <svg class="ui-stat__svg" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+                      <path class="ui-stat__grid" d="M0 30.5H400M0 60.5H400M0 90.5H400"/>
+                      <path class="ui-stat__cover" fill-rule="evenodd" d=""/>
+                      <g class="ui-stat__bars"><rect rx="3" x="0.00" y="58" width="21.14" height="62"/><rect rx="3" x="29.14" y="52" width="21.14" height="68"/><rect rx="3" x="58.29" y="55" width="21.14" height="65"/><rect rx="3" x="87.43" y="46" width="21.14" height="74"/><rect rx="3" x="116.57" y="49" width="21.14" height="71"/><rect rx="3" x="145.71" y="41" width="21.14" height="79"/><rect rx="3" x="174.86" y="43" width="21.14" height="77"/><rect rx="3" x="204.00" y="36" width="21.14" height="84"/><rect rx="3" x="233.14" y="38" width="21.14" height="82"/><rect rx="3" x="262.29" y="31" width="21.14" height="89"/><rect rx="3" x="291.43" y="33" width="21.14" height="87"/><rect rx="3" x="320.57" y="27" width="21.14" height="93"/><rect rx="3" x="349.71" y="25" width="21.14" height="95"/><rect rx="3" x="378.86" y="20" width="21.14" height="100"/></g>
+                    </svg>
+                    <div class="ui-stat__axis" aria-hidden="true"><span>Trial 1</span><span>Trial 13</span><span>Trial 25</span></div>
+                  </div>
+                </div></div></div></figure>
+          </li>
+          <li class="mo-pc__step">
+            <h3>Ask the agent why it chose</h3>
+            <p>Every answer cites the project’s own runs, logs and reports, so you can check it.</p>
+            <figure class="mo-pc__visual" role="img" aria-label="A search of the project records for why Ridge Regression won"><div class="stage stage--fade-b"><div class="at-rise fit to-edge" style="--fit-max:400px;--ax:max(24px, 50% - 200px);--ay:48px;--ay-sm:24px"><div class="ui ui-panel ui-search" data-ui="search">
+                <div class="ui-search__field">
+                  <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+                  <span class="ui-search__q"><span data-search-q>why ridge</span><i class="ui-search__caret"></i></span>
+                  <kbd class="ui-search__kbd">Ctrl K</kbd>
+                </div>
+                <div class="ui-search__group">Project records</div>
+                <ul class="ui-search__list" data-search-list>
+                  <li class="ui-search__row is-sel"><span class="ui-search__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg></span><span class="ui-search__t"><b>Ridge</b> had the lowest validation error</span><span class="ui-search__m">Run</span></li>
+                  <li class="ui-search__row"><span class="ui-search__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg></span><span class="ui-search__t">Picked on validation, not test</span><span class="ui-search__m">Log</span></li>
+                  <li class="ui-search__row"><span class="ui-search__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg></span><span class="ui-search__t">KNN imputation won the screen</span><span class="ui-search__m">Report</span></li>
+                </ul>
+              </div></div></div></figure>
+          </li>
+        </ol>
+      </div>
+      <div class="mo-pc__visuals frame frame--lit"></div>
+    </div>
+  </section>
+
+  <section class="section" id="registry" aria-labelledby="registry-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-6">
+          <h2 id="registry-h">Model registry with a version per agent run</h2>
+          <p class="t-lead">When a run ends, the agent registers the winning pipeline with its preprocessing, imputation and parameters. Retraining never overwrites it.</p>
+          <ul class="stack-2">
+            <li>Download any version as a .pkl file</li>
+            <li>Loads with scikit-learn and takes raw rows</li>
+            <li>Registered by the agent or by you</li>
+          </ul>
+          <a class="link" href="#questions">Read how to load a model</a>
+        </div>
+        <div class="frame frame--split frame--lit span-6 start-7" role="img" aria-label="The registry entry for house listings version 1: Ridge Regression trained with KNN imputation, kept after later retraining">
+          <div class="stage stage--fade-b"><div class="at-rise to-edge" style="--w:440px;--ax:max(24px, 50% - 220px);--ay:56px">
+            <div class="ui ui-doc" data-ui="doc">
+              <article class="ui-doc__page">
+                <div class="ui-doc__label">Model registry, house listings</div>
+                <div class="ui-doc__title">Version 1, Ridge Regression</div>
+                <div class="ui-doc__text">Trained in job 27 with <mark class="ui-doc__mark is-on">KNN imputation</mark>, chosen by screening median, mean and KNN on validation data.</div>
+                <div class="ui-doc__text">Validation error 94.2 million, test error 101.5 million, so predictions are off by about <mark class="ui-doc__mark" data-kind="Note" data-msg="RMSE on the held-out test rows." data-where="Run report, job 27">10,074 on average</mark>.</div>
+                <div class="ui-doc__text">Preprocessing: listing_id and country dropped, lot_size power-transformed.</div>
+              </article>
+              <aside class="ui-doc__note ui-panel is-on" aria-live="polite">
+                <div class="ui-doc__kind"><span class="ui-doc__dot"></span><span data-doc-kind>Kept</span></div>
+                <div class="ui-doc__msg" data-doc-msg>Retraining never replaces version 1.</div>
+                <div class="ui-doc__where" data-doc-where>Model registry</div>
+              </aside>
+            </div>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section statement" id="statement" aria-labelledby="statement-h">
+    <div class="wrap">
+      <div class="section-head" data-moment="liquid-type" style="max-width:none">
+        <h2 class="mo-lt__type" id="statement-h">One CSV in, one model out</h2>
+        <p class="t-lead">ADS works on tables only: rows, columns and one column to predict. Images, audio and time series are not supported yet.</p>
+      </div>
+      <div class="frame frame--lit fill" role="img" aria-label="The command-line log of one agent run, from profiling the dataset to registering version 1">
+        <div class="stage"><div class="at-rise fit" style="--fit-max:560px;--ax:max(24px, 50% - 280px);--ay:40px;--ay-sm:16px" data-ui-loop>
+          <div class="ui ui-panel ui-term" data-ui="terminal-run">
+            <div class="ui-term__head">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-term__title">houses</span>
+              <span class="ui-meta">agent</span>
+              <span class="ui-spacer"></span>
+              <span class="ui-chip ui-chip--plain ui-term__branch">Autonomous</span>
+            </div>
+            <div class="ui-term__screen" data-term-screen>
+              <div class="ui-term__track" data-term-track>
+                <div class="ui-term__ln ui-term__cmd"><span class="ui-term__cwd">~/<span class="ui-term__up">ads/</span>houses</span><span class="ui-term__sig">$</span><span class="ui-term__typed" data-term-cmd>ads run</span></div>
+                <div class="ui-term__ln ui-term__meter" data-term-out data-term-meter><span class="ui-term__bar" style="--p:1"><i></i></span><span class="ui-term__count" data-term-count>5 of 5 steps</span></div>
+                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">profile the dataset</span><span class="ui-term__n">8 columns</span><span class="ui-term__t">0.2s</span></div>
+                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">apply the feature plan</span><span class="ui-term__n">4 changes</span><span class="ui-term__t">0.1s</span></div>
+                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">screen imputation</span><span class="ui-term__n">KNN best</span><span class="ui-term__t">3.1s</span></div>
+                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">train five models</span><span class="ui-term__n">25 trials</span><span class="ui-term__t">2m 41s</span></div>
+                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">register the champion</span><span class="ui-term__n">v1</span><span class="ui-term__t">0.4s</span></div>
+                <div class="ui-term__ln ui-term__gap" data-term-out aria-hidden="true"></div>
+                <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">Champion</span><span class="ui-term__val">Ridge</span><span class="ui-term__dim">(best)</span></div>
+                <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">File</span><span class="ui-term__val">v1.pkl</span><span class="ui-term__dim">(21 KB)</span></div>
+                <div class="ui-term__ln ui-term__done" data-term-out data-term-done><span class="ui-term__ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.3 2.4 2.4 4.6-5"/></svg></span><b>Registered</b><span class="ui-term__dim">in 2m 46s</span></div>
+                <div class="ui-term__ln ui-term__cmd" data-term-next><span class="ui-term__cwd">~/<span class="ui-term__up">ads/</span>houses</span><span class="ui-term__sig">$</span><span class="ui-term__typed"></span><i class="ui-term__caret" aria-hidden="true"></i></div>
+              </div>
+            </div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-inverse" id="sandbox" aria-labelledby="sandbox-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-6">
+          <h2 id="sandbox-h">An isolated sandbox for every agent job</h2>
+          <p class="t-lead">Profiling, training and predictions run in single-use containers with no network and a read-only filesystem. Your database and cloud keys never enter them.</p>
+          <ul class="stack-2">
+            <li>Uploads wait in quarantine until validated</li>
+            <li>Signed job requests with one-time keys</li>
+          </ul>
+          <a class="link" href="#questions">Read where your data goes</a>
+        </div>
+        <div class="frame frame--split span-6 start-7" role="img" aria-label="The docker run command each job starts with: no network, read-only filesystem, a non-root user and all capabilities dropped">
+          <div class="stage stage--fade-b"><div class="at-rise to-edge" style="--w:440px;--ax:max(24px, 50% - 220px);--ay:56px">
+            <div class="ui ui-panel ui-code" data-ui="code">
+              <div class="ui-code__tabs">
+                <span class="ui-code__tab is-on"><i class="ui-code__lang">PY</i>sandbox.py</span>
+                <span class="ui-code__tab"><i class="ui-code__lang">PY</i>entrypoint.py</span>
+                <span class="ui-spacer"></span>
+                <span class="ui-chip ui-chip--plain ui-code__chip" data-code-chip>5 limits</span>
+              </div>
+              <pre class="ui-code__pre"><code><span class="ui-code__ln" data-n="49">cmd = [<span class="s">"docker"</span>, <span class="s">"run"</span>, <span class="s">"--rm"</span>,</span>
+<span class="ui-code__ln" data-n="50" data-note="Nothing in the job can reach a network.">  <span class="s">"--network=none"</span>,</span>
+<span class="ui-code__ln" data-n="51">  <span class="s">"--read-only"</span>,</span>
+<span class="ui-code__ln" data-n="52">  <span class="s">"--user=65532:65532"</span>,</span>
+<span class="ui-code__ln is-mark" data-n="53">  <span class="s">"--cap-drop=ALL"</span>,</span>
+<span class="ui-code__ln" data-n="54" data-note="No process can gain new privileges.">  <span class="s">"--security-opt=no-new-privileges"</span>,</span>
+<span class="ui-code__ln" data-n="55">  <span class="s">"--pids-limit=64"</span>, image]</span>
+<span class="ui-code__ln" data-n="56"><span class="c"># one-time key, removed when the job ends</span></span></code></pre>
+              <div class="ui-code__hint" data-code-hint><span class="ui-dot"></span><span data-code-text>Each job gets a one-time key and a fresh container.</span></div>
+            </div>
+          </div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section g2m" id="questions" aria-labelledby="questions-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="questions-h">Questions</h2>
+          <p>About data, models and where your files go. ADS is built on these open-source tools.</p>
+          <div class="tools">
+            <img class="ic" src="assets/icons/python.svg" alt="Python" width="40" height="40">
+            <img class="ic" src="assets/icons/pandas-icon.svg" alt="pandas" width="25" height="40">
+            <img class="ic" src="assets/icons/numpy.svg" alt="NumPy" width="37" height="40">
+            <img class="ic" src="assets/icons/scikitlearn.svg" alt="scikit-learn" width="69" height="40">
+            <img class="ic" src="assets/icons/docker.svg" alt="Docker" width="55" height="40">
+          </div>
+        </div>
+        <div class="faq span-6 start-7">
+          <div class="faq__item"><h3>What data can I upload?</h3><p>A CSV up to 50 MB with a header row and the column you want to predict.</p></div>
+          <div class="faq__item"><h3>Which models does the agent train?</h3><p>Five per task, among them random forest, XGBoost and LightGBM; a linear model sets the baseline.</p></div>
+        </div>
+      </div>
+      <div class="grid">
+        <div class="faq span-6 start-7">
+          <div class="faq__item"><h3>Does the agent change my file?</h3><p>No. It changes how each column is prepared for training and records every change.</p></div>
+          <div class="faq__item"><h3>Can I approve the agent’s changes?</h3><p>Yes. Start a run with Ask before changes and it waits for you before each one.</p></div>
+          <div class="faq__item"><h3>How do I use an ADS model file?</h3><p>Load the .pkl file with pickle and scikit-learn. It takes raw rows with your CSV’s columns.</p></div>
+          <div class="faq__item"><h3>Is my data sent anywhere?</h3><p>Training has no network. The optional chat sends project summaries to Gemini only when a key is set.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse g2m" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Train a model on your own CSV</h2>
+        <p>Create an account, upload a file and name the column to predict.</p>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="/#/login?mode=signup">Start a project<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top"><span class="mark" data-mark="dots" aria-hidden="true"></span>ADS</a>
+          <p class="footer__lede">An agent that turns a CSV into a registered, downloadable model.</p>
+        </div>
+        <div class="span-2 footer__col"><h3>Product</h3><ul><li><a href="#runs">Agent runs</a></li><li><a href="#features">Features</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Models</h3><ul><li><a href="#registry">Registry</a></li><li><a href="#statement">Data types</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Security</h3><ul><li><a href="#sandbox">Sandbox</a></li><li><a href="#questions">Questions</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Account</h3><ul><li><a href="/#/login">Sign in</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 ADS &nbsp; Product names and logos are trademarks of their owners.</span>
+        <div class="socials"></div>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+</body>
+</html>
