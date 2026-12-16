@@ -20,9 +20,11 @@ from routers.serving import router as serving_router
 from database.schema import initialize_database
 from sqlalchemy import text
 from services.security import get_current_user
+from services.config import validate_or_exit
+validate_or_exit()   # bad numbers stop the rollout here, not on the first request
 initialize_database(engine)
 
-from services.agent.runner import recover_interrupted_runs
+from services.agent.runner import recover_interrupted_runs, start_recovery_sweeper
 recover_interrupted_runs()
 
 with engine.connect() as conn:
@@ -45,6 +47,12 @@ with engine.connect() as conn:
 
 app = FastAPI(title="AIDSO Backend API", version="1.0.0")
 
+
+@app.on_event('startup')
+def _resume_orphaned_agent_runs():
+    # Runs whose API process died are resumed by whichever replica notices first.
+    start_recovery_sweeper()
+
 from services.security import ScannerUnavailable
 from services.sandbox import SandboxError
 from fastapi.responses import JSONResponse
@@ -54,9 +62,35 @@ from fastapi.responses import JSONResponse
 async def sandbox_unavailable(request, error):
     return JSONResponse(status_code=503, content={'detail': str(error)})
 
+from services import errors as api_errors
+api_errors.install(app)
+
+
 @app.get('/api/health')
 def health():
+    """Liveness: the process answers. Deliberately checks nothing else, so an outage elsewhere does not restart every pod."""
     return {"status": "ok"}
+
+
+@app.get('/api/ready')
+def ready():
+    """Readiness: can this pod serve? The database is required; storage being down degrades but does not unready."""
+    checks, status = {}, 200
+    try:
+        with engine.connect() as connection:
+            connection.execute(text('SELECT 1'))
+        checks['database'] = 'ok'
+    except Exception as error:
+        checks['database'], status = f'unavailable ({type(error).__name__})', 503
+    try:
+        from services.storage.factory import get_storage_provider
+        provider = get_storage_provider()
+        if hasattr(provider, 'check'):
+            provider.check()
+        checks['storage'] = 'ok'
+    except Exception as error:
+        checks['storage'] = f'unavailable ({type(error).__name__})'
+    return JSONResponse(status_code=status, content={'status': 'ok' if status == 200 else 'unavailable', **checks})
 
 # CORS setup
 app.add_middleware(

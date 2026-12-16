@@ -55,7 +55,8 @@ class AgentRunTests(unittest.TestCase):
         cls.storage = get_storage_provider()
         with SessionLocal() as db:
             for username in ('runner', 'outsider'):
-                db.add(User(full_name='Run User', username=username, email=username + '@example.test', password_hash='x'))
+                if not db.query(User).filter_by(username=username).first():
+                    db.add(User(full_name='Run User', username=username, email=username + '@example.test', password_hash='x'))
             db.commit()
 
     @classmethod
@@ -151,7 +152,7 @@ class AgentRunTests(unittest.TestCase):
             run = self.run_goal(project_id, 'Train a model', worker=None)
         self.assertEqual(run['status'], 'failed')
         self.assertEqual(self.tools(run)[-3:], [('start_training', 'ok'), ('wait_for_training', 'error'), ('training_status', 'ok')])
-        self.assertIn('worker is not running', run['error'])
+        self.assertIn('no training worker picked it up', run['error'])
         self.assertIn('python worker/worker.py', run['report'])
 
     def test_failed_training_is_read_from_the_job_log(self):
@@ -413,6 +414,39 @@ class AgentRunTests(unittest.TestCase):
         spawn.assert_not_called()
         client.close()
 
+    def test_async_creation_returns_202_and_reports_progress(self):
+        from fastapi import HTTPException
+        from fastapi.testclient import TestClient
+        from main import app
+        client = TestClient(app)
+        self.assertEqual(client.post('/api/auth/signup', json={'full_name': 'Async User', 'username': 'asyncmaker', 'email': 'asyncmaker@example.test', 'password': 'test-password-123'}).status_code, 200)
+
+        def poll(location):
+            for _ in range(200):
+                body = client.get(location).json()
+                if body['status'] in ('completed', 'failed'):
+                    return body
+                time.sleep(0.05)
+            self.fail('the creation never finished')
+        upload = {'file': ('data.csv', b'age,spend,segment,churn\n1,2,a,no\n', 'text/csv')}
+        with patch('routers.projects.validate_upload', return_value=('file:///approved/data.csv', {**base.PROFILE})),              patch.dict(os.environ, {'AIDSO_AUTO_AGENT': '1'}), patch.object(runner, '_spawn'):
+            response = client.post('/api/projects', data={'name': 'Async churn', 'target_variable': 'churn'}, files=upload, headers={'Prefer': 'respond-async'})
+            self.assertEqual(response.status_code, 202, response.text)
+            self.assertEqual(response.headers['location'], f"/api/projects/creations/{response.json()['id']}")
+            done = poll(response.headers['location'])
+        self.assertEqual(done['status'], 'completed', done)
+        self.assertTrue(client.get(f"/api/projects/{done['project_id']}").status_code == 200)
+        self.assertEqual(done['agent_run']['status'], 'queued')
+
+        with patch('routers.projects.validate_upload', side_effect=HTTPException(400, 'Target column churn is missing')):
+            response = client.post('/api/projects', data={'name': 'Broken', 'target_variable': 'churn', 'auto_agent': 'false'}, files=upload, headers={'Prefer': 'respond-async'})
+            failed = poll(response.headers['location'])
+        self.assertEqual((failed['status'], failed['error_kind'], failed['error']), ('failed', 'input', 'Target column churn is missing'))
+        outsider = TestClient(app)
+        outsider.post('/api/auth/signup', json={'full_name': 'Other', 'username': 'asyncother', 'email': 'asyncother@example.test', 'password': 'test-password-123'})
+        self.assertEqual(outsider.get(response.headers['location']).status_code, 404)
+        client.close(); outsider.close()
+
     def test_api_starts_lists_and_guards_runs(self):
         from fastapi.testclient import TestClient
         from main import app
@@ -433,11 +467,137 @@ class AgentRunTests(unittest.TestCase):
         self.assertEqual(client.post(f"/api/projects/apiproject/agent/runs/{run['id']}/decision", json={'approve': True}).status_code, 409)
         self.assertEqual(client.get('/api/projects/apiproject/agent/runs').json()['runs'][0]['id'], run['id'])
         self.assertEqual(client.post(f"/api/projects/apiproject/agent/runs/{run['id']}/cancel").status_code, 200)
-        runner.recover_interrupted_runs()   # what a server restart does to runs nobody is driving
+        with patch.object(runner, '_spawn') as spawn:
+            runner.recover_interrupted_runs()   # a cancelled run nobody is driving is closed, not resumed
+        spawn.assert_not_called()
         detail = client.get(f"/api/projects/apiproject/agent/runs/{run['id']}").json()
-        self.assertEqual(detail['status'], 'failed')
-        self.assertIn('restarted', detail['error'])
+        self.assertEqual(detail['status'], 'cancelled')
         client.close(); other.close()
+
+
+class Crash(BaseException):
+    """Stands in for the API process dying: nothing in the run catches it."""
+
+
+class AgentResumeTests(unittest.TestCase):
+    """A run whose process dies is resumed from its checkpoint without repeating side effects."""
+    counter = 0
+
+    @classmethod
+    def setUpClass(cls):
+        cls.storage = get_storage_provider()
+        with SessionLocal() as db:
+            if not db.query(User).filter_by(username='runner').first():
+                db.add(User(full_name='Run User', username='runner', email='runner@example.test', password_hash='x'))
+                db.commit()
+
+    def project(self):
+        AgentResumeTests.counter += 1
+        project_id = f'resume{AgentResumeTests.counter}'
+        base.seed(project_id, 'runner')
+        return project_id
+
+    def load(self, run_id):
+        with SessionLocal() as db:
+            return runner.serialize(db.get(AgentRun, run_id))
+
+    def start(self, project_id, goal='Build the best model to predict churn'):
+        with SessionLocal() as db, patch.object(runner, '_spawn'):
+            return start_run(db, db.get(Project, project_id), db.query(User).filter_by(username='runner').first(), goal).id
+
+    def expire_lease(self, run_id):
+        with SessionLocal() as db:
+            db.get(AgentRun, run_id).lease_until = datetime(2000, 1, 1)
+            db.commit()
+
+    def jobs(self, project_id):
+        with SessionLocal() as db:
+            return db.query(TrainingJob).filter_by(project_id=project_id).count()
+
+    def test_run_resumes_after_dying_while_waiting_for_training(self):
+        project_id = self.project()
+        run_id = self.start(project_id)
+
+        def die(seconds):
+            if seconds == float(os.environ['AIDSO_AGENT_POLL_SECONDS']):   # time.sleep is global: only die in the wait loop
+                raise Crash()
+        with patch('services.agent.actions.time.sleep', side_effect=die), self.assertRaises(Crash):
+            execute_run(run_id, llm=None, storage=self.storage)
+        crashed = self.load(run_id)
+        self.assertEqual(crashed['status'], 'running')
+        self.assertEqual(self.jobs(project_id), 1)
+        self.assertIsNone(runner.claim(run_id), 'a live lease must not be taken over')
+
+        self.expire_lease(run_id)
+        with patch('services.agent.actions.time.sleep', side_effect=lambda seconds: finish_training()):
+            execute_run(run_id, llm=None, storage=self.storage)
+        run = self.load(run_id)
+        self.assertEqual(run['status'], 'completed', run['error'])
+        self.assertEqual(self.jobs(project_id), 1, 'the resumed run must wait on the job it queued, not queue another')
+        tools = [step['tool'] for step in run['steps']]
+        self.assertEqual(tools.count('start_training'), 1)
+        self.assertEqual(tools.count('wait_for_training'), 1)
+        self.assertEqual(len({step['call_id'] for step in run['steps']}), len(run['steps']))
+        with SessionLocal() as db:
+            row = db.get(AgentRun, run_id)
+            self.assertEqual((row.resumes, row.owner), (1, None))
+            self.assertEqual(db.query(ModelVersion).filter_by(project_id=project_id).count(), 1)
+
+    def test_interrupted_training_request_reuses_its_job(self):
+        from routers import training
+        project_id = self.project()
+        run_id = self.start(project_id)
+        real = training.queue_training
+
+        def queue_then_die(*args, **kwargs):
+            real(*args, **kwargs)
+            raise Crash()     # the job row is committed, the step's result is not
+        with patch.object(training, 'queue_training', side_effect=queue_then_die), self.assertRaises(Crash):
+            execute_run(run_id, llm=None, storage=self.storage)
+        self.assertEqual(self.jobs(project_id), 1)
+        self.expire_lease(run_id)
+        with patch('services.agent.actions.time.sleep', side_effect=lambda seconds: finish_training()):
+            execute_run(run_id, llm=None, storage=self.storage)
+        run = self.load(run_id)
+        self.assertEqual(run['status'], 'completed', run['error'])
+        self.assertEqual(self.jobs(project_id), 1, 'repeating the step with its request key must reuse the queued job')
+        with SessionLocal() as db:
+            self.assertEqual(db.query(TimelineEvent).filter_by(project_id=project_id, title='Agent Started Training').count(), 1)
+
+    def test_sweeper_resumes_orphans_and_gives_up_after_three_interruptions(self):
+        project_id = self.project()
+        run_id = self.start(project_id)
+        with SessionLocal() as db:
+            run = db.get(AgentRun, run_id)
+            run.status, run.owner, run.lease_until = 'running', 'dead-host:1:abc', datetime(2000, 1, 1)
+            db.commit()
+        with patch.object(runner, '_spawn') as spawn:
+            self.assertIn(run_id, runner.recover_interrupted_runs())
+        spawn.assert_any_call(run_id)
+        with SessionLocal() as db:
+            db.get(AgentRun, run_id).resumes = runner.MAX_RESUMES
+            db.commit()
+        with patch.object(runner, '_spawn'):
+            self.assertNotIn(run_id, runner.recover_interrupted_runs())
+        run = self.load(run_id)
+        self.assertEqual(run['status'], 'failed')
+        self.assertIn('interrupted 4 times', run['error'])
+
+    def test_a_process_that_lost_its_lease_stops_without_writing(self):
+        project_id = self.project()
+        run_id = self.start(project_id)
+        owner, _ = runner.claim(run_id)
+        lease = runner.Lease(run_id, owner)
+        with SessionLocal() as db:
+            db.get(AgentRun, run_id).owner = 'someone-else'
+            db.commit()
+        self.assertFalse(lease.renew_once())
+        recorder = runner.Recorder(run_id, lease)
+        self.assertTrue(recorder.cancelled())
+        with self.assertRaises(runner.LeaseLost):
+            recorder.guard()
+        recorder.update(status='failed')          # ignored: the run is not ours any more
+        self.assertNotEqual(self.load(run_id)['status'], 'failed')
 
 
 if __name__ == '__main__':

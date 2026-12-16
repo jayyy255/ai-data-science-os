@@ -67,42 +67,70 @@ def apply_transformation(context, feature, transformation):
 
 
 def start_training(context, imputation_method='Median', models=None):
-    from routers.training import trigger_training
+    from routers.training import queue_training
     method = resolve_name(imputation_method, IMPUTATION_METHODS, kind='imputation method')
     lineup = _lineup(context, models)
-    result = _run(lambda: trigger_training(context.project.id, method, current_user=context.user, db=context.db, models=lineup if models else None))
+    # A resumed run repeats the interrupted step with the same key, so it reuses the job instead of queueing another.
+    key = getattr(context, 'request_key', None)
+    result = _run(lambda: queue_training(context.project.id, method, context.user, context.db, lineup if models else None, request_key=key))
     if result.get('status') != 'queued':
         raise ToolError(result.get('message') or 'Training could not be queued.')
-    job = context.db.query(TrainingJob).filter_by(project_id=context.project.id).order_by(TrainingJob.id.desc()).first()
-    _audit(context, 'Agent Started Training', f'The project agent queued training job #{job.id}: {_lineup_text(context, lineup)}, {method} imputation.')
+    job = context.db.get(TrainingJob, result['job_id'])
+    audited = result.get('reused') and context.db.query(TimelineEvent).filter(
+        TimelineEvent.project_id == context.project.id, TimelineEvent.title == 'Agent Started Training',
+        TimelineEvent.description.like(f'%training job #{job.id}:%')).first()
+    if not audited:
+        _audit(context, 'Agent Started Training', f'The project agent queued training job #{job.id}: {_lineup_text(context, lineup)}, {method} imputation.')
     return {'headline': f'Training job #{job.id} queued: {len(lineup)} model(s), {method} imputation',
             'data': {'job_id': job.id, 'imputation_method': method, 'models': lineup, 'status': 'queued'},
             'markdown': f"Queued training job **#{job.id}**: {_lineup_text(context, lineup)} with **{method}** imputation and Optuna search."}
+
+
+def _job_to_wait_for(context):
+    """The job this run queued (found by its request keys), else the project's latest job."""
+    query = context.db.query(TrainingJob).filter_by(project_id=context.project.id)
+    run_id = getattr(context, 'run_id', None)
+    if run_id:
+        mine = query.filter(TrainingJob.request_key.like(f'{run_id}:%')).order_by(TrainingJob.id.desc()).first()
+        if mine:
+            return mine
+    return query.order_by(TrainingJob.id.desc()).first()
+
+
+def _worker_hint():
+    if os.getenv('KUBERNETES_SERVICE_HOST'):
+        return ('On Kubernetes, KEDA starts a worker pod for each queued job: check that the KEDA operator is running '
+                '(kubectl -n keda get pods) and the worker ScaledJob is ready (kubectl -n aidso get scaledjob), then run the agent again.')
+    return 'Start the worker (python worker/worker.py), then run the agent again.'
 
 
 def wait_for_training(context, timeout_minutes=None):
     poll = float(os.getenv('AIDSO_AGENT_POLL_SECONDS', '2'))
     limit = timeout_minutes * 60 if timeout_minutes else int(os.getenv('AIDSO_SANDBOX_TRAIN_TIMEOUT', '900')) + 300
     worker_grace = float(os.getenv('AIDSO_AGENT_WORKER_GRACE_SECONDS', '45'))
-    job = context.db.query(TrainingJob).filter_by(project_id=context.project.id).order_by(TrainingJob.id.desc()).first()
+    job = _job_to_wait_for(context)
     if not job:
         raise ToolError('No training job exists to wait for.')
     job_id, started, last_status = job.id, time.monotonic(), None
+    queued_since = started
     while True:
         context.db.expire_all()
         job = context.db.get(TrainingJob, job_id)
         if job.status != last_status:
-            last_status = job.status
-            context.progress(f'Training job #{job_id} is {job.status}')
+            if job.status == 'queued' and last_status == 'running':
+                context.progress(f'The worker running job #{job_id} stopped; the job was requeued (attempt {(job.attempts or 0) + 1})')
+            else:
+                context.progress(f'Training job #{job_id} is {job.status}')
+            last_status, queued_since = job.status, time.monotonic()
         if job.status in ('completed', 'failed'):
             break
         waited = time.monotonic() - started
         if context.should_stop():
             raise ToolError(f'Stopped while training job #{job_id} was {job.status}. The job itself keeps running.')
-        if job.status == 'queued' and waited > worker_grace:
+        if job.status == 'queued' and time.monotonic() - queued_since > worker_grace:
             heartbeat = context.db.query(WorkerHeartbeat).order_by(WorkerHeartbeat.timestamp.desc()).first()
             if not heartbeat or heartbeat.timestamp < datetime.utcnow() - timedelta(seconds=max(30, worker_grace)):
-                raise ToolError(f'Training job #{job_id} is still queued and the training worker is not running. Start the worker (python worker/worker.py), then run the agent again.')
+                raise ToolError(f'Training job #{job_id} is still queued and no training worker picked it up. {_worker_hint()}')
         if waited > limit:
             raise ToolError(f'Training job #{job_id} was still {job.status} after {int(limit // 60)} minutes.')
         time.sleep(poll)
@@ -161,11 +189,20 @@ def apply_preprocessing_plan(context, changes=None):
 
 
 def register_model(context, note=''):
+    from database.models import ModelVersion
     from services.registry import RegistryError, register_champion
-    try:
-        record = register_champion(context.db, context.project, context.storage, registered_by='agent', note=note or 'Registered by the project agent after verification.')
-    except RegistryError as error:
-        raise ToolError(str(error))
+    key = getattr(context, 'request_key', None)
+    # A resumed run repeats an interrupted registration with the same key: return that version, do not add another.
+    record = next((version for version in context.db.query(ModelVersion).filter_by(project_id=context.project.id)
+                   if key and (version.details_json or {}).get('request_key') == key), None)
+    if record is None:
+        try:
+            record = register_champion(context.db, context.project, context.storage, registered_by='agent', note=note or 'Registered by the project agent after verification.')
+        except RegistryError as error:
+            raise ToolError(str(error))
+        if key:
+            record.details_json = {**(record.details_json or {}), 'request_key': key}
+            context.db.commit()
     details = record.details_json or {}
     return {'headline': f'{record.model_name} registered as version {record.version}',
             'data': {'version': record.version, 'model': record.model_name, 'validation_metric': record.validation_metric,

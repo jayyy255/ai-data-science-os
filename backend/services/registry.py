@@ -3,6 +3,7 @@
 Training overwrites a project's candidate artifacts on every run, so registering
 copies the champion's pickle to its own storage key and records how it was made.
 """
+from services.storage.errors import IntegrityFailure, StorageObjectMissing
 from database.models import DecisionMemory, KnowledgeCard, ModelVersion, TimelineEvent, TrainingJob
 
 
@@ -31,8 +32,10 @@ def register_champion(db, project, storage, registered_by='user', note=None):
     slug = card.best_model.lower().replace(' ', '_')
     try:
         content = storage.download_file(card.model_path)
-    except Exception:
-        raise RegistryError("The champion's model file could not be read from storage; retrain to recreate it")
+    except StorageObjectMissing:
+        raise RegistryError("The champion's model file is missing from storage; retrain to recreate it")
+    except IntegrityFailure:
+        raise RegistryError("The champion's model file is corrupted (checksum mismatch); retrain to recreate it")
     path = storage.upload_model(project.id, f'registry_v{version}_{slug}', content)
     record = ModelVersion(
         project_id=project.id, version=version, model_name=card.best_model, problem_type=project.problem_type,

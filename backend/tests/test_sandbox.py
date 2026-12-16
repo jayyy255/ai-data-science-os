@@ -29,7 +29,7 @@ class SandboxProtocolTests(unittest.TestCase):
             request = json.loads(raw)
             credentials.append(request['credential'])
             job_ids.append(request['body']['job_id'])
-            response = {'job_id': job_ids[-1], 'request_digest': request['request_digest'], 'ok': True, 'result': {'valid': True}, 'artifacts': {}}
+            response = {'job_id': job_ids[-1], 'request_digest': request['request_digest'], 'ok': True, 'network_blocked': True, 'result': {'valid': True}, 'artifacts': {}}
             response['signature'] = hmac.new(credentials[-1].encode(), json.dumps(response, sort_keys=True, separators=(',', ':')).encode(), hashlib.sha256).hexdigest()
             return json.dumps(response).encode(), credentials[-1].encode()
         with patch('services.sandbox._execute', side_effect=execute):
@@ -54,7 +54,7 @@ class SandboxProtocolTests(unittest.TestCase):
         def response_for(raw, change_job=False):
             request = json.loads(raw)
             response = {'job_id': 'different-job' if change_job else request['body']['job_id'],
-                        'request_digest': request['request_digest'], 'ok': True, 'result': {}, 'artifacts': {}}
+                        'request_digest': request['request_digest'], 'ok': True, 'network_blocked': True, 'result': {}, 'artifacts': {}}
             response['signature'] = hmac.new(request['credential'].encode(), json.dumps(response, sort_keys=True, separators=(',', ':')).encode(), hashlib.sha256).hexdigest()
             return json.dumps(response).encode(), b''
         with patch('services.sandbox._execute', side_effect=lambda command, raw, name, timeout: response_for(raw, True)):
@@ -66,6 +66,57 @@ class SandboxProtocolTests(unittest.TestCase):
         with patch('services.sandbox.subprocess.Popen', side_effect=FileNotFoundError):
             with self.assertRaises(SandboxError):
                 run_operation('probe')
+
+
+class NetworkSelfCheckTests(unittest.TestCase):
+    """The sandbox proves it has no network on every run; the broker refuses answers without that proof."""
+
+    @staticmethod
+    def signed(raw, **fields):
+        request = json.loads(raw)
+        response = {'job_id': request['body']['job_id'], 'request_digest': request['request_digest'], 'ok': True, 'result': {'valid': True}, 'artifacts': {}, **fields}
+        response['signature'] = hmac.new(request['credential'].encode(), json.dumps(response, sort_keys=True, separators=(',', ':')).encode(), hashlib.sha256).hexdigest()
+        return json.dumps(response).encode(), b''
+
+    def test_answers_without_network_proof_are_refused(self):
+        for fields in ({}, {'network_blocked': False}, {'network_blocked': 'yes'}):
+            with patch('services.sandbox._execute', side_effect=lambda command, raw, name, timeout: self.signed(raw, **fields)):
+                with self.assertRaises(SandboxError) as caught:
+                    run_operation('validate_csv', files={'dataset.csv': b'x\n1'})
+                self.assertIn('network', str(caught.exception))
+        with patch('services.sandbox._execute', side_effect=lambda command, raw, name, timeout: self.signed(raw, network_blocked=True)):
+            self.assertTrue(run_operation('validate_csv', files={'dataset.csv': b'x\n1'})['valid'])
+
+    def test_a_refused_connection_counts_as_network(self):
+        from sandbox import isolation
+        def connect(address, timeout):
+            if address[1] == 53:
+                raise ConnectionRefusedError()
+            raise TimeoutError()
+        targets = [('10.96.0.1', 443), ('10.96.0.10', 53), ('1.1.1.1', 443)]
+        with patch('sandbox.isolation._targets', return_value=targets), patch('sandbox.isolation.socket.create_connection', side_effect=connect):
+            self.assertFalse(isolation.network_blocked())
+        with patch('sandbox.isolation.socket.create_connection', side_effect=TimeoutError()):
+            self.assertTrue(isolation.network_blocked())
+        with patch('sandbox.isolation.socket.create_connection', side_effect=OSError(101, 'Network is unreachable')):
+            self.assertTrue(isolation.network_blocked())
+
+    @unittest.skipIf(os.name == 'nt', 'the sandbox entrypoint uses the Linux-only resource module')
+    def test_entrypoint_refuses_to_run_with_network(self):
+        import io
+        from sandbox import entrypoint
+        body = {'job_id': 'j1', 'operation': 'validate_csv', 'payload': {}, 'expires_at': time.time() + 60, 'files': {}}
+        digest = hashlib.sha256(json.dumps(body, allow_nan=False, separators=(',', ':')).encode()).hexdigest()
+        stdin = io.TextIOWrapper(io.BytesIO(json.dumps({'body': body, 'credential': 'c', 'request_digest': digest}).encode()))
+        stdout = io.StringIO()
+        with patch('sandbox.isolation.network_blocked', return_value=False), patch('sandbox.operations.execute') as execute, \
+                patch.object(entrypoint.sys, 'stdin', stdin), patch.object(entrypoint.sys, 'stdout', stdout):
+            entrypoint.main()
+        response = json.loads(stdout.getvalue())
+        execute.assert_not_called()
+        self.assertFalse(response['ok'])
+        self.assertFalse(response['network_blocked'])
+        self.assertEqual(response['error_type'], 'IsolationError')
 
 
 class KubernetesBackendTests(unittest.TestCase):
@@ -133,7 +184,7 @@ class KubernetesBackendTests(unittest.TestCase):
             request = json.loads(raw)
             seen['expires_in'] = request['body']['expires_at'] - time.time()
             seen['command'] = command
-            response = {'job_id': request['body']['job_id'], 'request_digest': request['request_digest'], 'ok': True, 'result': {}, 'artifacts': {}}
+            response = {'job_id': request['body']['job_id'], 'request_digest': request['request_digest'], 'ok': True, 'network_blocked': True, 'result': {}, 'artifacts': {}}
             response['signature'] = hmac.new(request['credential'].encode(), json.dumps(response, sort_keys=True, separators=(',', ':')).encode(), hashlib.sha256).hexdigest()
             return json.dumps(response).encode(), b''
         with patch.dict(os.environ, {**self.ENV, 'AIDSO_SANDBOX_TIMEOUT': '30'}), patch('services.sandbox._execute', side_effect=execute):

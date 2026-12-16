@@ -6,6 +6,7 @@ import zipfile
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Union
 
+from services.errors import failure
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -313,9 +314,7 @@ def export_serving_bundle(
     try:
         model_bytes = storage.download_file(card.model_path)
     except Exception as e:
-        raise HTTPException(
-            status_code=500, detail=f"Failed to retrieve model artifact: {str(e)}"
-        )
+        raise failure(e, "Failed to retrieve model artifact")
 
     # 1. Dockerfile
     dockerfile_content = f"""FROM python:3.11-slim

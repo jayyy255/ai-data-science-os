@@ -1,5 +1,7 @@
+from services.csv_safety import safe_csv
+from services.errors import failure
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 import io
 import os
@@ -83,7 +85,7 @@ def download_local_file(filename: str, current_user: User = Depends(get_current_
     except (HTTPException, SandboxError):
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise failure(e, "The request failed")
 
 @router.get("/{project_id}/presigned-download-dataset")
 def get_presigned_download_dataset(project_id: str, imputation_method: str = None, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -107,7 +109,7 @@ def get_presigned_download_dataset(project_id: str, imputation_method: str = Non
     except (HTTPException, SandboxError):
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate presigned download URL: {e}")
+        raise failure(e, "Failed to generate presigned download URL")
 
 def selected_model_path(card, model_name=None):
     if not model_name:
@@ -132,7 +134,7 @@ def get_presigned_download_model(project_id: str, model_name: str = None, curren
     except (HTTPException, SandboxError):
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate presigned download URL: {e}")
+        raise failure(e, "Failed to generate presigned download URL")
 
 @router.post("")
 async def create_project(
@@ -148,9 +150,17 @@ async def create_project(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
+    """Create a project from an upload.
+
+    Validation runs in a sandbox pod and profiling may call Gemini, which can take longer than a
+    gateway allows for one request. Clients that send ``Prefer: respond-async`` get 202 at once with
+    a creation id to poll (GET /api/projects/creations/{id}); others wait for the full result.
+    """
     if auto_agent and os.getenv('AIDSO_AUTO_AGENT', '1') != '0':
         # The project hands straight to the agent, which trains: it counts as a training request.
         enforce_training_limit(request)
+    if not name.strip():
+        raise HTTPException(status_code=400, detail='Project name is required')
     if file:
         content = await file.read(MAX_BYTES + 1)
         if not content or len(content) > MAX_BYTES:
@@ -161,22 +171,43 @@ async def create_project(
         record = owned_upload(db, current_user.username, path=dataset_path)
     else:
         raise HTTPException(400, 'Either file upload or dataset_path is required')
+    options = dict(name=name, target_variable=target_variable, description=description, problem_type=problem_type, goal=goal, auto_agent=auto_agent)
+    if 'respond-async' in request.headers.get('prefer', '').lower():
+        from services.creations import start_creation
+        creation = start_creation(db, current_user.username, record.id, options)
+        return JSONResponse(status_code=202, content=creation, headers={'Location': f"/api/projects/creations/{creation['id']}"})
+    return await run_in_threadpool(build_project, db, current_user, record, **options)
+
+
+@router.get("/creations/{creation_id}")
+def get_creation(creation_id: str, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from services.creations import creation_status
+    found = creation_status(db, current_user.username, creation_id)
+    if not found:
+        raise HTTPException(404, 'Project creation not found')
+    return found
+
+
+def build_project(db, current_user, record, name, target_variable, description='', problem_type='auto', goal='', auto_agent=True,
+                  progress=lambda stage: None):
+    """Validate the upload, profile it and create the project (and its agent run). Raises HTTPException on bad input."""
     filename = record.filename
+    progress('validating')
     try:
-        s3_path, profile = await run_in_threadpool(validate_upload, storage, db, record, target_variable, problem_type)
+        s3_path, profile = validate_upload(storage, db, record, target_variable, problem_type)
     except ValueError as error:
         raise HTTPException(400, str(error))
+    progress('profiling')
 
     # Gemini AI Project Understanding Agent
-    understanding = await run_in_threadpool(gemini.understand_project, name, description or goal, target_variable)
+    understanding = gemini.understand_project(name, description or goal, target_variable)
     understanding['problem_type'] = profile['problem_type']
     understanding['target_variable'] = target_variable
     understanding['recommended_metrics'] = ['rmse', 'mae', 'r2'] if profile['problem_type'] == 'regression' else ['f1_score', 'accuracy']
     
     # Generate the Gemini dataset summary analysis
-    eda_summary = await run_in_threadpool(gemini.analyze_eda_profile, name, profile)
+    eda_summary = gemini.analyze_eda_profile(name, profile)
     
-    if not name.strip(): raise HTTPException(status_code=400, detail='Project name is required')
     import uuid
     project_id = re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') or 'project'
     project_id += '-' + uuid.uuid4().hex[:10]
@@ -265,6 +296,7 @@ async def create_project(
         )
         db.add(db_decision)
         
+    progress('saving')
     db.commit()
     db.refresh(db_project)
     
@@ -273,6 +305,7 @@ async def create_project(
 
     # The upload has passed quarantine and sandboxed validation: hand the project to the agent.
     agent_run = None
+    progress('agent')
     if auto_agent and os.getenv('AIDSO_AUTO_AGENT', '1') != '0':
         from services.agent.runner import RunConflict, serialize, start_run
         stated = (goal or description or '').strip()
@@ -378,7 +411,7 @@ def download_model(project_id: str, model_name: str = None, current_user: User =
     except (HTTPException, SandboxError):
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to retrieve model binary: {e}")
+        raise failure(e, "Failed to retrieve model binary")
 
 
 @router.get("/{project_id}/download-dataset")
@@ -399,7 +432,7 @@ def download_dataset(project_id: str, imputation_method: str = "Median", current
 
         filename = f"{project_id}_imputed_{imputation_method.lower()}.csv"
         return StreamingResponse(
-            io.BytesIO(csv_bytes),
+            io.BytesIO(safe_csv(csv_bytes)),
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'}
         )
@@ -408,7 +441,7 @@ def download_dataset(project_id: str, imputation_method: str = "Median", current
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to process and download dataset: {e}")
+        raise failure(e, "Failed to process and download dataset")
 
 
 class TransformFeaturePayload(BaseModel):
@@ -485,7 +518,7 @@ def get_presigned_download_transformed(project_id: str, current_user: User = Dep
     except (HTTPException, SandboxError):
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate presigned download URL: {e}")
+        raise failure(e, "Failed to generate presigned download URL")
 
 
 @router.get("/{project_id}/download-transformed")
@@ -505,7 +538,7 @@ def download_transformed_dataset(project_id: str, current_user: User = Depends(g
             
         file_bytes = storage.download_file(path)
         return StreamingResponse(
-            io.BytesIO(file_bytes),
+            io.BytesIO(safe_csv(file_bytes)),
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'}
         )
@@ -515,12 +548,12 @@ def download_transformed_dataset(project_id: str, current_user: User = Depends(g
             file_bytes = storage.download_file(project.dataset_path)
             orig_filename = os.path.basename(project.dataset_path)
             return StreamingResponse(
-                io.BytesIO(file_bytes),
+                io.BytesIO(safe_csv(file_bytes)),
                 media_type="text/csv",
                 headers={"Content-Disposition": f'attachment; filename="{orig_filename}"'}
             )
         except Exception:
-            raise HTTPException(status_code=500, detail=f"Failed to download transformed dataset: {e}")
+            raise failure(e, "Failed to download transformed dataset")
 
 
 @router.post("/{project_id}/synthetic/generate")
@@ -557,7 +590,7 @@ def generate_synthetic_data(
     except (HTTPException, SandboxError):
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Synthetic data generation failed: {e}")
+        raise failure(e, "Synthetic data generation failed")
 
     filename = f"{project_id}_synthetic.csv"
     path = storage.upload_dataset(filename, exported['synthetic.csv'])
@@ -616,12 +649,12 @@ def download_synthetic_dataset(
             storage.upload_dataset(filename, file_bytes)
 
         return StreamingResponse(
-            io.BytesIO(file_bytes),
+            io.BytesIO(safe_csv(file_bytes)),
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{filename}"'}
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to download synthetic dataset: {e}")
+        raise failure(e, "Failed to download synthetic dataset")
 
 
 @router.post("/{project_id}/synthetic/augment")
@@ -704,6 +737,6 @@ def augment_project_dataset(
     except (HTTPException, SandboxError):
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to augment dataset: {e}")
+        raise failure(e, "Failed to augment dataset")
 
 

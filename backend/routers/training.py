@@ -32,6 +32,12 @@ def trigger_training(project_id: str, imputation_method: str = "Median",
                      current_user: User = Depends(get_current_user), db: Session = Depends(get_db),
                      models: Annotated[Optional[list[str]], Query(description="Subset of the task's model family; omit for all of it")] = None,
                      _rate_limited: None = Depends(training_rate_limit)):
+    return queue_training(project_id, imputation_method, current_user, db, models)
+
+
+def queue_training(project_id: str, imputation_method: str, current_user: User, db: Session,
+                   models: Optional[list[str]] = None, request_key: Optional[str] = None):
+    """Queue one training job. ``request_key`` makes a retried agent step reuse the job it already queued."""
     if imputation_method not in {'Median', 'Mean', 'Mode', 'KNN', 'Auto'}:
         raise HTTPException(status_code=400, detail='Unsupported imputation method')
     project = owned(db, project_id, current_user, lock=True)
@@ -40,6 +46,11 @@ def trigger_training(project_id: str, imputation_method: str = "Median",
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
     subset = lineup if models else None
+
+    if request_key:
+        earlier = db.query(TrainingJob).filter(TrainingJob.project_id == project_id, TrainingJob.request_key == request_key).first()
+        if earlier:
+            return {"status": "queued", "message": "This step already queued its training job.", "models": lineup, "job_id": earlier.id, "reused": True}
 
     # Check if there is already a queued or running job for this project
     existing_job = db.query(TrainingJob).filter(
@@ -69,11 +80,12 @@ def trigger_training(project_id: str, imputation_method: str = "Median",
         model_type=f"{project.problem_type.title()} family HPO ({imputation_method})",
         imputation_method=imputation_method,
         models_json=subset,
+        request_key=request_key,
     )
     db.add(new_job)
     db.commit()
 
-    return {"status": "queued", "message": "Training job registered in database task queue.", "models": lineup}
+    return {"status": "queued", "message": "Training job registered in database task queue.", "models": lineup, "job_id": new_job.id}
 
 
 @router.get("/{project_id}/jobs")

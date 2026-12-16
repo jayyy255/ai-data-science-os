@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, DateTime, JSON
+from sqlalchemy import Column, Integer, String, Float, Boolean, ForeignKey, DateTime, JSON, Text
 from sqlalchemy.orm import declarative_base, relationship
 from datetime import datetime
 
@@ -120,6 +120,9 @@ class TrainingJob(Base):
     metrics_json = Column(JSON, nullable=True)
     imputation_method = Column(String, nullable=False, default='Median')
     models_json = Column(JSON, nullable=True)  # subset of the task's model family; null = whole family
+    heartbeat_at = Column(DateTime, nullable=True)   # refreshed by the worker while it trains this job
+    attempts = Column(Integer, nullable=True)        # times a worker claimed it; a reaped job is retried up to a limit
+    request_key = Column(String, nullable=True, index=True)  # idempotency key of the agent step that queued it
 
     project = relationship("Project")
 
@@ -142,6 +145,49 @@ class AgentRun(Base):
     cancel_requested = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    completed_at = Column(DateTime, nullable=True)
+    owner = Column(String, nullable=True)            # the API process driving the run
+    lease_until = Column(DateTime, nullable=True)    # renewed while it drives; once expired any API process may resume the run
+    resumes = Column(Integer, nullable=True)         # how many times the run was picked up again after its process died
+
+
+class ProjectCreation(Base):
+    """A project being created in the background (validation in a sandbox pod, profiling, Gemini)."""
+    __tablename__ = 'project_creations'
+
+    id = Column(String, primary_key=True)
+    username = Column(String, ForeignKey('users.username', ondelete='CASCADE'), nullable=False, index=True)
+    upload_id = Column(String, nullable=False)
+    options_json = Column(JSON, nullable=True)
+    status = Column(String, nullable=False, default='queued')     # queued | running | completed | failed
+    stage = Column(String, nullable=True)                          # validating | profiling | saving | agent
+    error = Column(String, nullable=True)
+    error_kind = Column(String, nullable=True)                     # input (fix the file) | system (try again)
+    project_id = Column(String, nullable=True)
+    agent_run_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class AgentCheckpoint(Base):
+    """The latest LangGraph checkpoint of a run, so another process can continue it where it stopped."""
+    __tablename__ = 'agent_checkpoints'
+
+    run_id = Column(String, ForeignKey('agent_runs.id', ondelete='CASCADE'), primary_key=True)
+    data = Column(Text, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class AgentEffect(Base):
+    """One tool call of a run and its outcome. A resumed run reuses finished calls instead of repeating them."""
+    __tablename__ = 'agent_effects'
+
+    key = Column(String, primary_key=True)           # <run id>:<tool call id>
+    run_id = Column(String, ForeignKey('agent_runs.id', ondelete='CASCADE'), nullable=False, index=True)
+    tool = Column(String, nullable=False)
+    status = Column(String, nullable=False)          # started | done
+    result_json = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
     completed_at = Column(DateTime, nullable=True)
 
 
